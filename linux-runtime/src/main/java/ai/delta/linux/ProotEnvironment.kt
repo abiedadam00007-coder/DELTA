@@ -64,9 +64,10 @@ class ProotEnvironment(private val context: Context, private val spec: RootfsSpe
             assets.open(assetPath).use { input ->
                 file.outputStream().use { output -> input.copyTo(output) }
             }
-            file.setReadable(true, false)
-            file.setExecutable(mode and 0b001 != 0, false)
-            file.setWritable(true, false)
+            // Owner-only permissions: filesDir is already app-private.
+            file.setReadable(true, true)
+            file.setWritable(true, true)
+            file.setExecutable(mode and 0b001 != 0, true)
         }
         if (!prootBin.canExecute()) {
             throw NativeBinariesException("proot binary is not executable after copy")

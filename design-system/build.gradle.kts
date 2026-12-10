@@ -19,5 +19,5 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
-    implementation(material)
+    implementation(libs.material)
 }

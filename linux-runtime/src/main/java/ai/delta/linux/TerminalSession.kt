@@ -4,8 +4,8 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import java.io.charset.CharsetDecoder
 import java.nio.CharBuffer
+import java.nio.charset.CharsetDecoder
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
@@ -51,7 +51,8 @@ class TerminalSession(
         val command = if (usePty) {
             listOf("/bin/bash", "-c", "exec script -qfc ${quote(shell)} /dev/null")
         } else {
-            listOf("/bin/bash", "-lc", shell.removePrefix("/bin/bash ").trim().ifBlank { "exec /bin/bash --login" })
+            // Fallback when util-linux/script is missing: plain pipes, no PTY.
+            listOf("/bin/bash", "--login", "-i")
         }
         val proc = try {
             env.processBuilder(command).start()

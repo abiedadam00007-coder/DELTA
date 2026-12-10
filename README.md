@@ -2,7 +2,7 @@
 
 **Your local AI agent platform for Android.**
 
-DELTA is a native Android application (Kotlin, native Views — no WebView UI) that builds a **real local Linux environment** on your phone (Debian arm64 via PRoot) and runs real CLI AI agents inside it: **Claude Code**, **Codex** and **OpenCode** — with a provider manager, MCP/plugins/skills marketplace, per-agent personal memory, voice chat, and a GitHub-Releases-based updater.
+DELTA is a native Android application (Kotlin, native Views — no WebView UI) that builds a **real local Linux environment** on your phone (Ubuntu 24.04.5 LTS arm64 via PRoot) and runs real CLI AI agents inside it: **Claude Code**, **Codex** and **OpenCode** — with a provider manager, MCP/plugins/skills marketplace, per-agent personal memory, voice chat, and a GitHub-Releases-based updater.
 
 ## Identity
 
@@ -17,7 +17,7 @@ DELTA is a native Android application (Kotlin, native Views — no WebView UI) t
 |---|---|
 | `app` | Application shell, navigation, first-run setup flow |
 | `design-system` | DELTA visual identity: palette, glass cards, glow, motion tokens |
-| `linux-runtime` | PRoot + Debian arm64 rootfs: download/resume/verify, terminal runtime, self-repair |
+| `linux-runtime` | PRoot + Ubuntu 24.04.5 arm64 rootfs: download/resume/verify, PTY terminal runtime, self-repair |
 | `agent-manager` | Install/run/update/uninstall Claude Code, Codex, OpenCode; verified installs only |
 | `provider-manager` | 12+ AI providers, key testing, model fetching, Keystore-encrypted storage |
 | `memory-engine` | Real per-agent long/short-term memory, search, sharing with permission |
@@ -25,7 +25,7 @@ DELTA is a native Android application (Kotlin, native Views — no WebView UI) t
 
 ## Build
 
-Requires JDK 17+ and the Android SDK (see `docs/BUILDING.md`).
+Requires JDK 17+ and the Android SDK (see [docs/BUILD.md](docs/BUILD.md) — including why APK assembly runs in CI on arm64 devices).
 
 ```bash
 ./gradlew assembleDebug      # debug build
