@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DELTA</string>
+    <string name="setup_title">Initializing DELTA Environment</string>
+    <string name="setup_subtitle">Building a local Linux runtime on your device. This runs once.</string>
+    <string name="setup_storage_required">Required storage</string>
+    <string name="setup_storage_available">Available storage</string>
+    <string name="setup_pause">Pause</string>
+    <string name="setup_resume">Resume</string>
+    <string name="setup_cancel">Cancel</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_agents">Agents</string>
+    <string name="nav_providers">Providers</string>
+    <string name="nav_settings">Settings</string>
+    <string name="agent_install">Install</string>
+    <string name="agent_update">Update</string>
+    <string name="agent_launch">Launch</string>
+    <string name="agent_stop">Stop</string>
+    <string name="agent_uninstall">Uninstall</string>
+    <string name="updater_new_version">New Update Available</string>
+    <string name="updater_update_now">Update Now</string>
+    <string name="updater_later">Later</string>
+</resources>

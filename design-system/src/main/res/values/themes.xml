@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="delta_branding">DELTA</string>
+
+    <style name="Theme.Delta" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:statusBarColor">@color/delta_navy_deep</item>
+        <item name="android:navigationBarColor">@color/delta_navy_deep</item>
+        <item name="android:windowBackground">@color/delta_navy_deep</item>
+        <item name="colorPrimary">@color/delta_purple</item>
+        <item name="colorSecondary">@color/delta_blue</item>
+        <item name="android:textColorPrimary">@color/delta_text_primary</item>
+        <item name="android:textColorSecondary">@color/delta_text_secondary</item>
+    </style>
+
+    <style name="Delta.GlassCard">
+        <item name="android:background">@drawable/bg_glass_card</item>
+        <item name="android:padding">16dp</item>
+    </style>
+
+    <style name="Delta.GlowButton" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/delta_purple</item>
+        <item name="android:textColor">@color/delta_text_primary</item>
+        <item name="cornerRadius">14dp</item>
+    </style>
+</resources>

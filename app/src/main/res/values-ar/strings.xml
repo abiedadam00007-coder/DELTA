@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">دلتا</string>
+    <string name="setup_title">تهيئة بيئة دلتا</string>
+    <string name="setup_subtitle">جارٍ بناء نظام Linux محلي على جهازك. تتم هذه العملية مرة واحدة فقط.</string>
+    <string name="setup_storage_required">مساحة التخزين المطلوبة</string>
+    <string name="setup_storage_available">المساحة المتاحة</string>
+    <string name="setup_pause">إيقاف مؤقت</string>
+    <string name="setup_resume">استئناف</string>
+    <string name="setup_cancel">إلغاء</string>
+    <string name="nav_chat">المحادثة</string>
+    <string name="nav_agents">الوكلاء</string>
+    <string name="nav_providers">المزوّدون</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="agent_install">تثبيت</string>
+    <string name="agent_update">تحديث</string>
+    <string name="agent_launch">تشغيل</string>
+    <string name="agent_stop">إيقاف</string>
+    <string name="agent_uninstall">إلغاء التثبيت</string>
+    <string name="updater_new_version">تحديث جديد متاح</string>
+    <string name="updater_update_now">تحديث الآن</string>
+    <string name="updater_later">لاحقاً</string>
+</resources>

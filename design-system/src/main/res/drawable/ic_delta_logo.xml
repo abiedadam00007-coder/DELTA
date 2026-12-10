@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DELTA logo: stylized triangle (delta) with purple-to-blue gradient glow -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54,26 L82,76 H26 Z"
+        android:strokeWidth="4"
+        android:strokeColor="#8B5CF6">
+        <aapt:attr xmlns:aapt="http://schemas.android.com/aapt" name="android:fillColor">
+            <gradient
+                android:startX="26" android:startY="76"
+                android:endX="82" android:endY="26"
+                android:type="linear">
+                <item android:offset="0" android:color="#8B5CF6" />
+                <item android:offset="1" android:color="#38BDF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M54,42 L68,68 H40 Z"
+        android:fillColor="#0A0E1A" />
+</vector>

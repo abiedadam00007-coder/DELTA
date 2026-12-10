@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DELTA core palette: Dark Navy / Deep Black with Purple + Electric Blue accents -->
+    <color name="delta_navy_deep">#0A0E1A</color>
+    <color name="delta_navy">#101627</color>
+    <color name="delta_surface">#161D31</color>
+    <color name="delta_surface_glass">#26FFFFFF</color>
+    <color name="delta_purple">#8B5CF6</color>
+    <color name="delta_purple_glow">#338B5CF6</color>
+    <color name="delta_blue">#38BDF8</color>
+    <color name="delta_blue_glow">#3338BDF8</color>
+    <color name="delta_text_primary">#F1F5F9</color>
+    <color name="delta_text_secondary">#94A3B8</color>
+    <color name="delta_error">#F87171</color>
+    <color name="delta_success">#34D399</color>
+
+    <!-- Theme palettes (Phase 8: Aurora, Midnight, Emerald, Ocean, Sunset, Light, Dark Pro) -->
+    <color name="theme_aurora_primary">#22D3EE</color>
+    <color name="theme_midnight_primary">#8B5CF6</color>
+    <color name="theme_emerald_primary">#34D399</color>
+    <color name="theme_ocean_primary">#38BDF8</color>
+    <color name="theme_sunset_primary">#FB923C</color>
+</resources>

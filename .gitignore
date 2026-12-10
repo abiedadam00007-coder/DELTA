@@ -1,0 +1,27 @@
+# Build
+.gradle/
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# NEVER commit secrets or signing material
+*.jks
+*.keystore
+keystore.properties
+local.properties
+*.pem
+*.p12
+secrets/
+.env
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Generated
+app/release/
+*.apk
+*.aab
