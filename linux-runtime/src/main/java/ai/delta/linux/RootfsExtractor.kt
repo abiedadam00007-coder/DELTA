@@ -167,6 +167,11 @@ object RootfsExtractor {
 
     private fun applyPermissions(path: Path, entry: TarArchiveEntry) {
         if (!Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+        // Never chmod a symlink: POSIX chmod follows the link and would
+        // re-permission the *target* (e.g. strip +x from usr/bin when the
+        // "bin -> usr/bin" link entry carries mode 0644). Symlink entries
+        // have no meaningful permissions of their own on Linux.
+        if (Files.isSymbolicLink(path)) return
         val mode = entry.mode
         if (mode == 0) return
         val perms = EnumSet.noneOf(PosixFilePermission::class.java)
