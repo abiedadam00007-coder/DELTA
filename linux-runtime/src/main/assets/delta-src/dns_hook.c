@@ -30,6 +30,7 @@
 #include <dlfcn.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <unistd.h>
 #include <errno.h>
 #include <stdint.h>
@@ -171,6 +172,37 @@ static int delta_is_numeric(const char *name) {
     return inet_pton(AF_INET, name, &a4) == 1 || inet_pton(AF_INET6, name, &a6) == 1;
 }
 
+/* Resolve a service name ("http", "443", …) to a port number.
+ * Numeric first, then common services, then /etc/services (best effort). */
+static int delta_service_port(const char *servname) {
+    if (servname == NULL || *servname == '\0') return 0;
+    char *end = NULL;
+    long p = strtol(servname, &end, 10);
+    if (end != NULL && *end == '\0' && p > 0 && p < 65536) return (int)p;
+    if (!strcmp(servname, "http")) return 80;
+    if (!strcmp(servname, "https")) return 443;
+    if (!strcmp(servname, "dns") || !strcmp(servname, "domain")) return 53;
+    if (!strcmp(servname, "ftp")) return 21;
+    if (!strcmp(servname, "ssh")) return 22;
+    if (!strcmp(servname, "smtp")) return 25;
+    FILE *f = fopen("/etc/services", "r");
+    if (f != NULL) {
+        char line[256];
+        int found = 0;
+        while (!found && fgets(line, sizeof(line), f) != NULL) {
+            if (line[0] == '#') continue;
+            char name[64], ports[64];
+            if (sscanf(line, "%63s %63s", name, ports) == 2 && !strcmp(name, servname)) {
+                int sp = atoi(ports); /* "80/tcp" → 80 */
+                if (sp > 0 && sp < 65536) found = sp;
+            }
+        }
+        fclose(f);
+        if (found) return found;
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ */
 
 typedef int (*real_getaddrinfo_t)(const char *, const char *,
@@ -229,10 +261,8 @@ int getaddrinfo(const char *nodename, const char *servname,
         if (!sa) { free(ai); freeaddrinfo(first); return EAI_MEMORY; }
         sa->sin_family = AF_INET;
         memcpy(&sa->sin_addr, addr4, 4);
-        if (servname) {
-            int port = atoi(servname);
-            if (port > 0 && port < 65536) sa->sin_port = htons((uint16_t)port);
-        }
+        int port4 = delta_service_port(servname);
+        if (port4 > 0) sa->sin_port = htons((uint16_t)port4);
         ai->ai_addr = (struct sockaddr *)sa;
         ai->ai_canonname = NULL;
         if (tail) tail->ai_next = ai; else first = ai;
@@ -249,10 +279,8 @@ int getaddrinfo(const char *nodename, const char *servname,
         if (!sa) { free(ai); freeaddrinfo(first); return EAI_MEMORY; }
         sa->sin6_family = AF_INET6;
         memcpy(&sa->sin6_addr, addr6, 16);
-        if (servname) {
-            int port = atoi(servname);
-            if (port > 0 && port < 65536) sa->sin6_port = htons((uint16_t)port);
-        }
+        int port6 = delta_service_port(servname);
+        if (port6 > 0) sa->sin6_port = htons((uint16_t)port6);
         ai->ai_addr = (struct sockaddr *)sa;
         ai->ai_canonname = NULL;
         if (tail) tail->ai_next = ai; else first = ai;

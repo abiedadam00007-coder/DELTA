@@ -188,6 +188,12 @@ class LinuxRuntime private constructor(private val context: Context) {
         // DNS hook + fail-fast resolv.conf (guest getaddrinfo → in-app
         // forwarder → Android netd; outbound :53 is blocked on Android).
         env.ensureDnsHook().getOrThrow()
+        // Many mobile networks have no IPv6 route; make apt prefer IPv4 so
+        // archive fetches don't stall on unreachable AAAA addresses.
+        File(env.rootfsDir, "etc/apt/apt.conf.d/99delta").apply {
+            parentFile?.mkdirs()
+            writeText("Acquire::ForceIPv4 \"true\";\n")
+        }
         // Base tooling incl. util-linux (script → real PTY for terminals).
         val pkgList = RootfsSpec.BASE_PACKAGES.joinToString(" ")
         val result = env.runShell(
@@ -246,9 +252,11 @@ class LinuxRuntime private constructor(private val context: Context) {
             (ok to r.output.trim().ifEmpty { "no HTTP response" })
         }
         test("dns-resolution") {
-            val r = env.runShell("getent hosts registry.npmjs.org")
-            val ok = r.exitCode == 0 && r.output.isNotBlank()
-            (ok to "getent → ${r.output.trim().take(80).ifEmpty { "no answer" }}")
+            // getent would bypass the LD_PRELOAD hook (nss does raw DNS);
+            // curl goes through getaddrinfo → hook → in-app forwarder.
+            val r = env.runShell("curl -sI --max-time 20 https://registry.npmjs.org | head -1")
+            val ok = r.output.contains("HTTP")
+            (ok to "curl→npm registry: ${r.output.trim().ifEmpty { "no HTTP response" }}")
         }
         test("pty") {
             val r = env.runShell("script -qfc 'tty' /dev/null | tr -d '\\r'")

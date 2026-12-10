@@ -76,6 +76,49 @@ keys and full-screen programs work. Verified on-device: `tty` returns
 session fixes geometry at 80×24 via `COLUMNS`/`LINES` until a JNI PTY
 wrapper lands (roadmap item).
 
+## DNS (the hard-won part — validated on-device 2026-12-10)
+
+Android devices with Private DNS / app-firewall policies **refuse
+outbound port 53 from app processes** (verified: UDP times out, TCP gets
+RST — from both the host app and inside PRoot). The guest's glibc
+resolver therefore cannot reach 1.1.1.1/8.8.8.8, while the Android system
+resolver (netd, used by the app itself) works fine.
+
+DELTA's solution, a two-piece bridge:
+
+1. **`DnsForwarder`** (app side): a UDP DNS server on `127.0.0.1:25353`
+   (high ports are bindable by apps; :53 is not). It parses A/AAAA
+   questions, resolves names through `InetAddress.getAllByName` (netd),
+   caches answers 60 s and writes standard DNS responses back.
+2. **`dns_hook.c`** (guest side): a tiny LD_PRELOAD library that
+   overrides `getaddrinfo()` and forwards queries to the forwarder, with
+   fallback to the real glibc resolver when the forwarder is unreachable.
+   Installed by `ProotEnvironment.ensureDnsHook()` into
+   `/usr/lib/delta/libdelta_dns.so`; `guestEnv()` adds the LD_PRELOAD.
+
+Build constraints discovered the hard way:
+
+- The hook must be **pure Linux ABI with no libc dependency** (all symbols
+  undefined, resolved from the guest's glibc at load). Bionic-targeted
+  clang builds contain bionic-isms (`__errno`, …) that make glibc
+  consumers segfault. The shipped binary is built with
+  `zig cc -target aarch64-linux-musl` + `zig ld.lld -shared` — see
+  `scripts/build-dns-hook.sh` (source of truth: `dns_hook.c`, committed).
+- Service names must resolve properly: `atoi("http")` = 0 broke apt
+  ("connect to ports.ubuntu.com:0"). The hook implements numeric → common
+  services → `/etc/services` lookup.
+- Many mobile networks have no IPv6 route: CONFIGURING writes
+  `/etc/apt/apt.conf.d/99delta` with `Acquire::ForceIPv4 "true"` so apt
+  doesn't stall on unreachable AAAA answers.
+
+Validated end-to-end on-device: python `getaddrinfo`, curl HTTPS to
+registry.npmjs.org, `apt-get update` + `apt-get install curl` — all green
+through the hook → forwarder → netd chain.
+
+Raw-DNS tools (dig, nslookup, getent's nss module) deliberately do NOT
+work through the hook — they bypass `getaddrinfo`. Everything DELTA runs
+(apt, curl, npm, node, rust/Bun binaries) uses getaddrinfo.
+
 ## Setup flow (first run)
 
 Stage machine in `LinuxRuntime`: `CHECKING → DOWNLOADING → VERIFYING →
