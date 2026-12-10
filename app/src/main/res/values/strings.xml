@@ -20,4 +20,27 @@
     <string name="updater_new_version">New Update Available</string>
     <string name="updater_update_now">Update Now</string>
     <string name="updater_later">Later</string>
+    <string name="setup_retry">Retry setup</string>
+    <string name="stage_download">Download Ubuntu 24.04.5 arm64</string>
+    <string name="stage_verify">Verify SHA-256 integrity</string>
+    <string name="stage_extract">Extract Linux rootfs</string>
+    <string name="stage_configure">Configure packages and tools</string>
+    <string name="stage_test">Run environment self-tests</string>
+    <string name="stage_ready">Environment ready</string>
+    <string name="stage_done">Done</string>
+    <string name="stage_paused">Paused</string>
+    <string name="stage_running">Running…</string>
+    <string name="stage_waiting">Waiting</string>
+    <string name="home_title">Welcome to DELTA</string>
+    <string name="home_env_ready">%1$s • %2$s — running locally via PRoot</string>
+    <string name="home_run_selftest">Run full environment test</string>
+    <string name="home_open_terminal">Open Linux terminal</string>
+    <string name="home_next_phases">Chat, AI agents, providers and the marketplace arrive in the next phases. Your Linux environment is already fully operational.</string>
+    <string name="selftest_running">Running real execution tests inside the guest…</string>
+    <string name="selftest_all_passed">All tests passed — the Linux environment is verified working.</string>
+    <string name="selftest_some_failed">%1$d test(s) failed. Open an issue or retry the setup.</string>
+    <string name="terminal_title">DELTA Terminal</string>
+    <string name="terminal_hint">Type a command…</string>
+    <string name="terminal_send">Send</string>
+    <string name="terminal_stop">Stop</string>
 </resources>

@@ -20,4 +20,27 @@
     <string name="updater_new_version">تحديث جديد متاح</string>
     <string name="updater_update_now">تحديث الآن</string>
     <string name="updater_later">لاحقاً</string>
+    <string name="setup_retry">إعادة الإعداد</string>
+    <string name="stage_download">تنزيل Ubuntu 24.04.5 arm64</string>
+    <string name="stage_verify">التحقق من سلامة SHA-256</string>
+    <string name="stage_extract">استخراج نظام الملفات Linux</string>
+    <string name="stage_configure">تهيئة الحزم والأدوات</string>
+    <string name="stage_test">تشغيل اختبارات البيئة الذاتية</string>
+    <string name="stage_ready">البيئة جاهزة</string>
+    <string name="stage_done">تم</string>
+    <string name="stage_paused">متوقف مؤقتاً</string>
+    <string name="stage_running">جارٍ التشغيل…</string>
+    <string name="stage_waiting">بانتظار</string>
+    <string name="home_title">مرحباً بك في دلتا</string>
+    <string name="home_env_ready">%1$s • %2$s — تعمل محلياً عبر PRoot</string>
+    <string name="home_run_selftest">تشغيل اختبار البيئة الكامل</string>
+    <string name="home_open_terminal">فتح طرفية Linux</string>
+    <string name="home_next_phases">ستصل المحادثة والوكلاء الأذكياء والمزوّدون والمتجر في المراحل التالية. بيئتك Linux تعمل بالكامل بالفعل.</string>
+    <string name="selftest_running">جارٍ تشغيل اختبارات التنفيذ الحقيقية داخل النظام…</string>
+    <string name="selftest_all_passed">نجحت جميع الاختبارات — بيئة Linux تعمل بشكل مُتحقَّق منه.</string>
+    <string name="selftest_some_failed">فشل %1$d اختبار. افتح بلاغاً أو أعد المحاولة.</string>
+    <string name="terminal_title">طرفية دلتا</string>
+    <string name="terminal_hint">اكتب أمراً…</string>
+    <string name="terminal_send">إرسال</string>
+    <string name="terminal_stop">إيقاف</string>
 </resources>

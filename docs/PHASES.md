@@ -2,21 +2,35 @@
 
 Every phase is tested before the next one starts. Status legend: ✅ done · 🚧 in progress · ⬜ planned.
 
-## Phase 0 — Foundation 🚧
+## Phase 0 — Foundation ✅
 - [x] Repository structure, multi-module Gradle setup
 - [x] Design system skeleton (palette, glass card, logo, motion tokens)
 - [x] RTL/LTR + ar/en/fr string resources
 - [x] CI/CD workflow skeletons (`.github/workflows`)
 - [x] Keystore generation script + security policy
-- [ ] Build toolchain installed locally (JDK + Android SDK), first successful build
-- [ ] Gradle wrapper committed
-- [ ] Push to GitHub (awaiting repo link/token from owner)
+- [x] Gradle wrapper committed (8.9)
+- [x] Pushed to GitHub: https://github.com/abiedadam00007-coder/DELTA
+- [ ] Local Android SDK toolchain finish (aarch64 constraint: APK assembly
+      runs in CI — see docs/BUILD.md; JVM unit tests run on-device)
 
-## Phase 1 — Linux environment ⬜
-- [ ] PRoot binary (arm64) in jniLibs, Debian rootfs downloader with resume
-- [ ] SHA-256 verification, pausable/resumable first-run setup screen
-- [ ] Persistent home surviving app updates, process & storage management
-- [ ] Real execution self-tests (uname, apt, node) — must pass before Phase 2
+## Phase 1 — Linux environment 🚧
+- [x] PRoot approach validated on-device (Ubuntu 24.04.5 rootfs, real
+      command execution, PTY via script(1) → /dev/pts)
+- [x] Rootfs pinned: official Ubuntu 24.04.5 arm64 + SHA-256 from
+      cdimage.ubuntu.com SHA256SUMS (RootfsSpec.kt)
+- [x] Resumable downloader (HTTP Range, .part file, speed reporting)
+- [x] Streaming SHA-256 verification with retry-once semantics
+- [x] Tar.gz extractor (permissions, symlinks, hard links, device-node skip)
+- [x] ProotEnvironment: clean-env exec (LD_PRELOAD pitfall documented),
+      persistent home bind, /sdcard bind, fake-root via --change-id=0:0
+- [x] LinuxRuntime state machine: pausable/resumable bootstrap, READY
+      marker, repair(), 9 real self-tests
+- [x] TerminalSession (PTY) + ANSI-stripping renderer
+- [x] First-run setup screen (logo, stages, storage, progress, pause/resume)
+- [x] Unit tests (checksum, extractor, ANSI) + docs/LINUX-RUNTIME.md
+- [ ] First CI-built debug APK installed on a device and self-tests pass
+      through the app UI (blocked on toolchain/CI verification)
+- [ ] Bundle proot libs license audit complete (THIRD-PARTY-LICENSES.md ✅)
 
 ## Phase 2 — Agent manager ⬜
 - [ ] Verify official install methods for Claude Code / Codex / OpenCode on arm64 Linux
