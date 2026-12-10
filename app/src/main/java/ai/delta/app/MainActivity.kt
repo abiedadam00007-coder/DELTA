@@ -60,11 +60,10 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 runtime.state.collect { state ->
-                    when (state.stage) {
-                        LinuxRuntime.Stage.READY -> if (currentScreen == Screen.SETUP) showScreen(Screen.HOME)
-                        else -> if (currentScreen != Screen.SETUP && currentScreen != Screen.TERMINAL && currentScreen != Screen.AGENTS) {
-                            // Only auto-navigate to SETUP from a neutral state
-                        }
+                    val target = if (state.stage == LinuxRuntime.Stage.READY) Screen.HOME else Screen.SETUP
+                    // Don't yank the user out of an open terminal/agents screen.
+                    if (currentScreen != target && currentScreen != Screen.TERMINAL && currentScreen != Screen.AGENTS) {
+                        showScreen(target)
                     }
                     if (currentScreen == Screen.SETUP) bindSetup(state)
                 }
