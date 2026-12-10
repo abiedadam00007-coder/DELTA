@@ -82,13 +82,13 @@ class MainActivity : AppCompatActivity() {
         if (currentScreen == screen && screen != Screen.TERMINAL) return
         currentScreen = screen
         root.removeAllViews()
-        val view: View = when (screen) {
+        when (screen) {
             Screen.SETUP -> bindSetupView()
             Screen.HOME -> bindHomeView()
             Screen.AGENTS -> bindAgentsView()
             Screen.TERMINAL -> bindTerminalView()
         }
-        animateIn(view)
+        if (root.childCount > 0) animateIn(root.getChildAt(root.childCount - 1))
     }
 
     /** Smooth fade + rise for every screen change (DELTA motion language). */
@@ -190,7 +190,7 @@ class MainActivity : AppCompatActivity() {
                 typeface = android.graphics.Typeface.MONOSPACE
                 setTextColor(0xFF94A3B8.toInt())
                 setPadding(24, 24, 24, 24)
-                textIsSelectable = true
+                setTextIsSelectable(true)
             }
             addView(tv)
         }
