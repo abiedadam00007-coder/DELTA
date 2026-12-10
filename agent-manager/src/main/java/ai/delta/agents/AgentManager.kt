@@ -208,7 +208,7 @@ class AgentManager private constructor(private val context: Context) {
                 mutate(agent) { it.copy(running = false, cpuPercent = null, rssMb = null) }
                 continue
             }
-            val statFile = File("/proc/${process.pid()}/stat")
+            val statFile = File("/proc/${pidCompat(process)}/stat")
             val stat = runCatching { statFile.readText() }.getOrNull() ?: continue
             // Fields after comm: state(3) ... utime(14) stime(15) ... rss(24, pages)
             val f = stat.substringAfter(')').split(" ").filter { it.isNotBlank() }
@@ -228,6 +228,17 @@ class AgentManager private constructor(private val context: Context) {
     }
 
     private val lastJiffies = ConcurrentHashMap<AgentId, Pair<Long, Long>>()
+
+    /**
+     * Android's java.lang.Process has no public pid() accessor on most API
+     * levels; the underlying libcore UnixProcess keeps the pid in a field.
+     * Reflection is the standard way to read it. Returns -1 when unavailable.
+     */
+    private fun pidCompat(process: Process): Int = runCatching {
+        val field = process.javaClass.getDeclaredField("pid")
+        field.isAccessible = true
+        field.getInt(process)
+    }.getOrDefault(-1)
 
     // ---- internals ---------------------------------------------------------------
 
