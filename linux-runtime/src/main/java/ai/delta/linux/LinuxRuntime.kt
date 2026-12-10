@@ -204,11 +204,12 @@ class LinuxRuntime private constructor(private val context: Context) {
 
         test("kernel-arch") {
             val r = env.runShell("uname -m")
-            (r.output.trim() == "aarch64" to "uname -m → ${r.output.trim()}")
+            ((r.output.trim() == "aarch64") to "uname -m → ${r.output.trim()}")
         }
         test("distribution") {
             val r = env.runShell("cat /etc/os-release")
-            (r.output.contains("Ubuntu 24.04") to r.output.lineSequence().firstOrNull { it.startsWith("PRETTY_NAME") } ?: "?")
+            val pretty = r.output.lineSequence().firstOrNull { it.startsWith("PRETTY_NAME") } ?: "?"
+            (r.output.contains("Ubuntu 24.04") to pretty)
         }
         test("shell-exec") {
             val r = env.runShell("echo DELTA_ENV_OK_\$((6*7))")
@@ -254,7 +255,7 @@ class LinuxRuntime private constructor(private val context: Context) {
     private fun markReady() {
         val props = Properties()
         props.setProperty("ready.spec", RootfsSpec.SPEC_ID)
-        props.setProperty("ready.at", String.valueOf(System.currentTimeMillis()))
+        props.setProperty("ready.at", "${System.currentTimeMillis()}")
         env.stateFile.outputStream().use { props.store(it, "DELTA environment state") }
     }
 

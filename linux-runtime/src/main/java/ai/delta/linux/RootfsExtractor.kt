@@ -5,27 +5,37 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.nio.file.Files
+import java.nio.file.OpenOption
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
+import java.nio.file.Paths
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
+import java.util.EnumSet
 
 /**
  * Extracts the Debian/Ubuntu rootfs tarball into an app-private directory.
  *
- * Rules applied per entry:
- *  - Device nodes and FIFOs are skipped (DELTA bind-mounts the Android
- *    /dev, /proc and /sys into the guest instead — no root needed).
- *  - Symbolic links are recreated as relative/absolute symlinks.
- *  - Hard links are recreated with Files.createLink when their target was
- *    already extracted; otherwise the entry is treated as a regular file.
- *  - Regular files keep their Unix permission bits (mode & 0777 plus
- *    setuid/setgid/sticky), which matters for tools like passwd/su/mount.
- *  - Progress is reported by bytes consumed from the archive stream.
+ * Rules applied per entry (typeflag-based dispatch, verified against the
+ * official Ubuntu 24.04.5 arm64 archive):
+ *  - '5' directory      → Files.createDirectories
+ *  - '2' symlink        → Files.createSymbolicLink
+ *  - '1' hard link      → Files.createLink when the target was already
+ *                         extracted (the official archives carry size-0
+ *                         hard-link headers, so no data is read)
+ *  - '3'/'4'/'6' device/fifo → skipped (DELTA bind-mounts the Android
+ *                         /dev, /proc and /sys into the guest; extraction
+ *                         runs without root and cannot mknod anyway)
+ *  - '0'/'7' regular    → written with the entry's Unix permission bits
+ *  - PAX/GNU long-name and extended headers are consumed transparently
+ *    by TarArchiveInputStream and never surface here.
+ *
+ * Progress is reported by bytes consumed from the archive stream.
  */
 object RootfsExtractor {
 
@@ -63,51 +73,40 @@ object RootfsExtractor {
                             val outPath = File(destRoot, rawName).toPath()
                             consumed += entry.size.coerceAtLeast(0)
 
-                            when {
-                                entry.isDirectory -> {
-                                    Files.createDirectories(outPath)
-                                }
+                            when (entry.linkFlag) {
+                                DIR_FLAG -> Files.createDirectories(outPath)
 
-                                entry.isSymbolicLink -> {
-                                    val target = entry.linkName
+                                SYMLINK_FLAG -> {
                                     Files.deleteIfExists(outPath)
                                     outPath.parent?.let { Files.createDirectories(it) }
-                                    Files.createSymbolicLink(outPath, Path(target))
+                                    Files.createSymbolicLink(outPath, Paths.get(entry.linkName))
                                 }
 
-                                entry.isLink -> {
-                                    // Hard link: reuse a previously extracted target.
+                                HARDLINK_FLAG -> {
                                     val known = hardLinkTargets[entry.linkName]
                                     if (known != null && Files.exists(known)) {
                                         Files.deleteIfExists(outPath)
                                         outPath.parent?.let { Files.createDirectories(it) }
                                         Files.createLink(outPath, known)
                                     } else {
-                                        // Unknown target: write as a regular file (best effort).
-                                        writeRegularFile(tar, outPath, entry)
+                                        // Unknown target: placeholder file, no data in stream.
+                                        outPath.parent?.let { Files.createDirectories(it) }
+                                        Files.createFile(outPath)
                                     }
                                 }
 
-                                entry.isDevice || entry.isFifo || entry.isCharDevice || entry.isBlockDevice -> {
-                                    // Skipped on purpose; see class docs.
-                                }
-
-                                entry.isFile -> {
-                                    outPath.parent?.let { Files.createDirectories(it) }
-                                    writeRegularFile(tar, outPath, entry)
-                                    hardLinkTargets[rawName] = outPath
+                                CHARDEV_FLAG, BLOCKDEV_FLAG, FIFO_FLAG -> {
+                                    // Skipped on purpose; see class docs. Discard any payload.
+                                    discard(tar, entry.size)
                                 }
 
                                 else -> {
-                                    // Other types (contiguous/spARSE etc.): skip safely.
-                                    tar.skipEntry()
+                                    // Regular ('0') / contiguous ('7') file.
+                                    writeRegularFile(tar, outPath, entry)
+                                    hardLinkTargets[rawName] = outPath
                                 }
                             }
 
-                            if (!entry.isDirectory && !entry.isSymbolicLink && !entry.isLink) {
-                                // Ensure the stream position is exactly at the next header.
-                                tar.skipEntry()
-                            }
                             applyPermissions(outPath, entry)
                             entries++
 
@@ -127,13 +126,27 @@ object RootfsExtractor {
         entries
     }
 
-    private fun writeRegularFile(tar: TarArchiveInputStream, outPath: Path, entry: org.apache.commons.compress.archivers.tar.TarArchiveEntry) {
+    // tar typeflags (POSIX ustar / GNU)
+    private val DIR_FLAG = '5'.code.toByte()
+    private val SYMLINK_FLAG = '2'.code.toByte()
+    private val HARDLINK_FLAG = '1'.code.toByte()
+    private val CHARDEV_FLAG = '3'.code.toByte()
+    private val BLOCKDEV_FLAG = '4'.code.toByte()
+    private val FIFO_FLAG = '6'.code.toByte()
+
+    private val WRITE_OPTIONS: Array<OpenOption> = arrayOf(
+        StandardOpenOption.CREATE,
+        StandardOpenOption.TRUNCATE_EXISTING,
+        StandardOpenOption.WRITE
+    )
+
+    private fun writeRegularFile(tar: TarArchiveInputStream, outPath: Path, entry: TarArchiveEntry) {
         Files.createDirectories(outPath.parent)
-        Files.newOutputStream(outPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.TRUNCATE_EXISTING).use { out ->
+        Files.newOutputStream(outPath, *WRITE_OPTIONS).use { out ->
             val buffer = ByteArray(CHUNK)
             var remaining = entry.size
             while (remaining > 0) {
-                val read = tar.read(buffer, 0, minOf(CHUNK, remaining).toInt())
+                val read = tar.read(buffer, 0, minOf(CHUNK.toLong(), remaining).toInt())
                 if (read <= 0) break
                 out.write(buffer, 0, read)
                 remaining -= read
@@ -141,18 +154,31 @@ object RootfsExtractor {
         }
     }
 
-    private fun applyPermissions(path: Path, entry: org.apache.commons.compress.archivers.tar.TarArchiveEntry) {
+    private fun discard(tar: TarArchiveInputStream, size: Long) {
+        if (size <= 0) return
+        val buffer = ByteArray(8192)
+        var remaining = size
+        while (remaining > 0) {
+            val read = tar.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (read <= 0) break
+            remaining -= read
+        }
+    }
+
+    private fun applyPermissions(path: Path, entry: TarArchiveEntry) {
+        if (!Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
         val mode = entry.mode
-        val perms = java.util.EnumSet.noneMatch(PosixFilePermission::class.java)
-        if ((mode and 0x1FF) and 0x100 != 0) perms.add(PosixFilePermission.OWNER_READ)
-        if ((mode and 0x1FF) and 0x080 != 0) perms.add(PosixFilePermission.OWNER_WRITE)
-        if ((mode and 0x1FF) and 0x040 != 0) perms.add(PosixFilePermission.OWNER_EXECUTE)
-        if ((mode and 0x1FF) and 0x020 != 0) perms.add(PosixFilePermission.GROUP_READ)
-        if ((mode and 0x1FF) and 0x010 != 0) perms.add(PosixFilePermission.GROUP_WRITE)
-        if ((mode and 0x1FF) and 0x008 != 0) perms.add(PosixFilePermission.GROUP_EXECUTE)
-        if ((mode and 0x1FF) and 0x004 != 0) perms.add(PosixFilePermission.OTHERS_READ)
-        if ((mode and 0x1FF) and 0x002 != 0) perms.add(PosixFilePermission.OTHERS_WRITE)
-        if ((mode and 0x1FF) and 0x001 != 0) perms.add(PosixFilePermission.OTHERS_EXECUTE)
+        if (mode == 0L) return
+        val perms = EnumSet.noneOf(PosixFilePermission::class.java)
+        if (mode and 0x100 != 0L) perms.add(PosixFilePermission.OWNER_READ)
+        if (mode and 0x080 != 0L) perms.add(PosixFilePermission.OWNER_WRITE)
+        if (mode and 0x040 != 0L) perms.add(PosixFilePermission.OWNER_EXECUTE)
+        if (mode and 0x020 != 0L) perms.add(PosixFilePermission.GROUP_READ)
+        if (mode and 0x010 != 0L) perms.add(PosixFilePermission.GROUP_WRITE)
+        if (mode and 0x008 != 0L) perms.add(PosixFilePermission.GROUP_EXECUTE)
+        if (mode and 0x004 != 0L) perms.add(PosixFilePermission.OTHERS_READ)
+        if (mode and 0x002 != 0L) perms.add(PosixFilePermission.OTHERS_WRITE)
+        if (mode and 0x001 != 0L) perms.add(PosixFilePermission.OTHERS_EXECUTE)
         try {
             Files.setPosixFilePermissions(path, perms)
         } catch (_: UnsupportedOperationException) {

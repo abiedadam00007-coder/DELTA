@@ -48,7 +48,7 @@ class RootfsExtractorTest {
     }
 
     private fun TarArchiveOutputStream.symlinkEntry(name: String, target: String) {
-        val entry = TarArchiveEntry(name, TarArchiveEntry.LF_SYMLINK)
+        val entry = TarArchiveEntry(name, '2'.code.toByte()) // LF_SYMLINK
         entry.linkName = target
         putNextEntry(entry)
         closeEntry()
@@ -85,7 +85,7 @@ class RootfsExtractorTest {
         val archive = tmp.newFile("withdev.tar.gz")
         buildArchive(archive) {
             dirEntry("dev/")
-            val dev = TarArchiveEntry("dev/null", TarArchiveEntry.CHAR_DEVICE)
+            val dev = TarArchiveEntry("dev/null", '3'.code.toByte()) // LF_CHARDEV
             dev.mode = 0b110_101_101
             dev.devMajor = 1
             dev.devMinor = 3
