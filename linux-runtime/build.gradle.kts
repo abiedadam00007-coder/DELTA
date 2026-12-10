@@ -21,3 +21,9 @@ dependencies {
     implementation(libs.commons.compress)
     testImplementation(libs.junit)
 }
+
+tasks.withType<Test>().configureEach {
+    testLogging {
+        events("passed", "skipped", "failed")
+    }
+}

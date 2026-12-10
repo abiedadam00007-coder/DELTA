@@ -20,8 +20,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Compile unit tests
+        run: ./gradlew testDebugUnitTestClasses --stacktrace
+
       - name: Unit tests
-        run: ./gradlew test --stacktrace
+        run: ./gradlew :linux-runtime:testDebugUnitTest --stacktrace
 
       - name: Debug build
         run: ./gradlew assembleDebug --stacktrace

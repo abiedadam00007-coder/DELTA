@@ -68,7 +68,8 @@ class RootfsExtractorTest {
         val dest = tmp.newFolder("out")
         val entries = RootfsExtractor.extract(archive, dest) { _, _ -> }
 
-        assertEquals(4, entries)
+        // usr/ + usr/bin/ + hello + readme + bin symlink = 5
+        assertEquals(5, entries)
         val hello = File(dest, "usr/bin/hello")
         assertTrue(hello.exists())
         assertEquals("#!/bin/sh\necho hi\n", hello.readText())
