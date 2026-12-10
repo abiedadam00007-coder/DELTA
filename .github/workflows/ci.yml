@@ -26,6 +26,23 @@ jobs:
       - name: Unit tests
         run: ./gradlew :linux-runtime:testDebugUnitTest --stacktrace
 
+      - name: Restore stable debug signing key (from Secrets — never committed)
+        env:
+          KEYSTORE_B64: ${{ secrets.DELTA_DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/delta-debug.jks"
+            {
+              echo "storeFile=$RUNNER_TEMP/delta-debug.jks"
+              echo "storePassword=${{ secrets.DELTA_DEBUG_KEYSTORE_PASSWORD }}"
+              echo "keyAlias=${{ secrets.DELTA_DEBUG_KEY_ALIAS }}"
+              echo "keyPassword=${{ secrets.DELTA_DEBUG_KEY_PASSWORD }}"
+            } > debug-keystore.properties
+            echo "Stable debug keystore restored — update-installs will work across CI builds."
+          else
+            echo "No DELTA_DEBUG_KEYSTORE secret; falling back to runner-generated debug key."
+          fi
+
       - name: Debug build
         run: ./gradlew assembleDebug --stacktrace
 

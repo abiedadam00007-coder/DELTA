@@ -32,6 +32,20 @@ android {
                 keyPassword = props.getProperty("keyPassword")
             }
         }
+        // Stable debug signing: every CI debug build must share ONE debug
+        // key so update-installs work across builds (runners otherwise
+        // generate a fresh random debug keystore each time). Created in CI
+        // from GitHub Secrets: DELTA_DEBUG_KEYSTORE(+_PASSWORD/_ALIAS/_KEY_PASSWORD).
+        if (rootProject.file("debug-keystore.properties").exists()) {
+            create("debugStable") {
+                val ks = rootProject.file("debug-keystore.properties")
+                val props = Properties().apply { ks.inputStream().use { load(it) } }
+                storeFile = rootProject.file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -44,6 +58,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            signingConfigs.findByName("debugStable")?.let { signingConfig = it }
         }
     }
 
