@@ -163,6 +163,17 @@ Roadmap: replace with DELTA's own NDK static build in CI.
 
 ## Known limitations (documented, not hidden)
 
+- **Android blocks hard links for apps.** Every third-party app runs in the
+  `untrusted_app` SELinux domain, which denies `linkat()` with EACCES —
+  verified on-device 2026-12-10 (`ln` fails in every directory, including
+  the app's own tmp). The Ubuntu base archive contains two hard-link pairs
+  (`usr/bin/perl5.38.2 → usr/bin/perl`, `usr/bin/uncompress →
+  usr/bin/gunzip`); the extractor therefore **falls back to symlinks** for
+  hard links, which is functionally equivalent for every use inside a
+  rootfs (execution, reading, package scripts). This was the root cause of
+  the first on-device "Extraction failed: …/perl5.38.2 -> …/perl" report;
+  `RealArchiveExtractionTest` now extracts the genuine 3,413-entry archive
+  and asserts the perl pair resolves correctly.
 - No JNI PTY ⇒ no live window resize; geometry fixed 80×24.
 - Terminal renderer is plain-text (ANSI stripped) in Phase 1; a VT100
   screen buffer with colors arrives with the Phase 3 UI polish.

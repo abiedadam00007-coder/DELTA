@@ -13,16 +13,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
+import java.nio.file.Files
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.Properties
 import java.util.concurrent.TimeUnit
 
 /**
- * DELTA's local Linux environment: download → verify → extract → configure
- * → test, executed once on first launch and resumable at every step.
+ * DELTA's local Linux environment: download → verify → extract (staged) →
+ * configure → test, executed once on first launch and resumable at every
+ * step.
  *
- * The environment is REAL: commands run through PRoot on an Ubuntu 24.04.5
- * arm64 rootfs verified against the official SHA-256, with a persistent
- * home that survives app updates, reinstalls and environment repairs.
+ * Reliability (reworked after the first on-device extraction failure):
+ *  - Extraction runs into a STAGING directory and the environment is only
+ *    promoted to rootfs/ after structural verification passes.
+ *  - A timestamped install log (files/delta-linux/logs/install.log) records
+ *    every stage transition and every extracted entry class; the UI shows
+ *    a friendly error plus a "details" view backed by this log.
+ *  - Stage markers (.delta-extracted, .delta-configured) make retries
+ *    resume instead of restarting from zero.
+ *  - The archive is kept after success so repairs don't re-download.
  */
 class LinuxRuntime private constructor(private val context: Context) {
 
@@ -34,7 +45,10 @@ class LinuxRuntime private constructor(private val context: Context) {
         val progress: Float = 0f,
         /** Human-readable detail (downloaded/total, speed, current action). */
         val detail: String = "",
+        /** Technical error (for the details dialog / log). */
         val error: String? = null,
+        /** Short user-facing explanation (shown on the error card). */
+        val friendlyError: String? = null,
         val paused: Boolean = false,
     )
 
@@ -61,9 +75,8 @@ class LinuxRuntime private constructor(private val context: Context) {
     @Volatile
     private var paused = false
 
-    // ---- progress weights -------------------------------------------------
-    // download 0.05–0.60, verify 0.60–0.68, extract 0.68–0.88,
-    // configure 0.88–0.96, test 0.96–1.00
+    // Progress weights: download 0.05–0.60, verify 0.60–0.68,
+    // extract 0.68–0.88, configure 0.88–0.96, test 0.96–1.00
 
     /** Starts bootstrap if the environment is not ready yet. Returns false when already READY. */
     fun start(): Boolean {
@@ -79,6 +92,7 @@ class LinuxRuntime private constructor(private val context: Context) {
         paused = true
         job?.cancel()
         _state.value = _state.value.copy(paused = true, detail = "Paused")
+        log("bootstrap paused by user")
     }
 
     fun resume() {
@@ -110,11 +124,22 @@ class LinuxRuntime private constructor(private val context: Context) {
             File(env.rootfsDir, "etc/os-release").exists()
     }
 
+    /** Tail of the install log for the UI's "error details" view. */
+    fun recentLog(lines: Int = 200): String {
+        val f = env.logFile
+        if (!f.exists()) return "(no log yet)"
+        return runCatching {
+            f.readLines().takeLast(lines).joinToString("\n")
+        }.getOrDefault("(log unreadable)")
+    }
+
     private suspend fun pipeline() = withContext(Dispatchers.IO) {
+        log("=== DELTA bootstrap start (spec=${RootfsSpec.SPEC_ID}) ===")
         try {
             update(Stage.CHECKING, 0.02f, "Checking existing environment")
             if (isReady()) {
                 ensureDnsForwarder()
+                log("environment already ready — skipping bootstrap")
                 update(Stage.READY, 1f, "Environment ready")
                 return@withContext
             }
@@ -124,89 +149,200 @@ class LinuxRuntime private constructor(private val context: Context) {
 
             update(Stage.CHECKING, 0.04f, "Installing runtime binaries")
             env.ensureNativeBinaries().getOrThrow()
+            log("native binaries installed")
 
-            // ---- DOWNLOAD ----
+            // ---- DOWNLOAD (resumable) ----
             val part = File(env.downloadDir, "${RootfsSpec.FILE_NAME}.part")
-            update(Stage.DOWNLOADING, 0.05f, "Downloading ${RootfsSpec.DISPLAY_NAME} arm64")
-            val archive = downloader.download(part) { p ->
-                val frac = 0.05f + 0.55f * p.fraction
-                val speed = if (p.bytesPerSecond > 0) formatSpeed(p.bytesPerSecond) else ""
-                update(
-                    Stage.DOWNLOADING, frac,
-                    "${formatBytes(p.downloadedBytes)} / ${formatBytes(p.totalBytes)}" +
-                        if (speed.isNotEmpty()) "  •  $speed" else "",
-                    paused = paused
-                )
-            }
-            if (part.length() < RootfsSpec.ARCHIVE_SIZE_BYTES) {
-                throw IllegalStateException("Incomplete archive: ${part.length()} bytes")
+            val finalArchive = File(env.downloadDir, RootfsSpec.FILE_NAME)
+            if (finalArchive.exists() && finalArchive.length() == RootfsSpec.ARCHIVE_SIZE_BYTES) {
+                log("archive already present (${finalArchive.length()} bytes) — skipping download")
+                verifyArchive(finalArchive)
+            } else {
+                update(Stage.DOWNLOADING, 0.05f, "Downloading ${RootfsSpec.DISPLAY_NAME} arm64")
+                log("downloading ${RootfsSpec.DOWNLOAD_URL}")
+                downloader.download(part) { p ->
+                    val frac = 0.05f + 0.55f * p.fraction
+                    val speed = if (p.bytesPerSecond > 0) formatSpeed(p.bytesPerSecond) else ""
+                    update(
+                        Stage.DOWNLOADING, frac,
+                        "${formatBytes(p.downloadedBytes)} / ${formatBytes(p.totalBytes)}" +
+                            if (speed.isNotEmpty()) "  •  $speed" else "",
+                        paused = paused
+                    )
+                }
+                if (part.length() < RootfsSpec.ARCHIVE_SIZE_BYTES) {
+                    throw IllegalStateException("Incomplete archive: ${part.length()} bytes")
+                }
+                log("download complete (${part.length()} bytes)")
+
+                // ---- VERIFY ----
+                update(Stage.VERIFYING, 0.62f, "Verifying SHA-256 checksum")
+                verifyArchive(part)
+                part.renameTo(finalArchive)
+                log("checksum verified; archive finalized")
             }
 
-            // ---- VERIFY ----
-            update(Stage.VERIFYING, 0.62f, "Verifying SHA-256 checksum")
-            val verification = withContext(Dispatchers.IO) { ChecksumVerifier.verify(archive, RootfsSpec.SHA256) }
-            if (!verification.matches) {
-                archive.delete()
-                throw IllegalStateException("Checksum mismatch! expected ${verification.expected}, got ${verification.actual}")
-            }
+            // ---- EXTRACT (staged, resumable) ----
+            extractStaged(finalArchive)
 
-            // ---- EXTRACT ----
-            update(Stage.EXTRACTING, 0.70f, "Extracting rootfs")
-            env.wipeRootfs()
-            val entries = RootfsExtractor.extract(archive, env.rootfsDir) { done, total ->
-                val frac = if (total > 0) done.toFloat() / total else 0f
-                update(Stage.EXTRACTING, 0.70f + 0.18f * frac, "Extracting rootfs (${(frac * 100).toInt()}%)")
-            }
-            archive.delete() // no longer needed; saves ~30 MB
-
-            // ---- CONFIGURE ----
-            update(Stage.CONFIGURING, 0.89f, "Configuring environment")
-            configure()
+            // ---- CONFIGURE (resumable) ----
+            configureStage()
 
             // ---- TEST ----
             update(Stage.TESTING, 0.96f, "Running environment self-tests")
+            log("running self-tests")
             val tests = runSelfTests()
+            tests.forEach { log("self-test ${it.name}: ${if (it.passed) "PASS" else "FAIL"} — ${it.detail}") }
             val failed = tests.filter { !it.passed }
             if (failed.isNotEmpty()) {
-                throw IllegalStateException("Self-tests failed: " + failed.joinToString { "${it.name}: ${it.detail}" })
+                throw StageAwareException(
+                    Stage.TESTING,
+                    "Self-tests failed: " + failed.joinToString { "${it.name}: ${it.detail}" }
+                )
             }
 
             markReady()
+            log("=== bootstrap complete: environment READY ===")
             update(Stage.READY, 1f, "Environment ready — ${RootfsSpec.DISPLAY_NAME}")
         } catch (ce: CancellationException) {
-            // Pause(): keep the partial state; resume() restarts the pipeline.
             if (paused) {
                 _state.value = _state.value.copy(paused = true)
             }
             throw ce
         } catch (t: Throwable) {
-            update(Stage.FAILED, _state.value.progress, "Setup failed", error = t.message ?: t.toString())
+            val stage = (t as? StageAwareException)?.stage ?: _state.value.stage
+            log("BOOTSTRAP FAILED at ${stage}: ${t.message}")
+            runCatching { t.printStackTrace().also { log(it.toString()) } }
+            update(
+                stage = Stage.FAILED,
+                progress = _state.value.progress,
+                detail = "Setup failed",
+                error = "${t.javaClass.simpleName}: ${t.message}",
+                friendlyError = friendlyMessageFor(stage, t)
+            )
         }
     }
 
-    private fun configure() {
+    /** SHA-256 verification against the pinned official checksum. */
+    private fun verifyArchive(archive: File) {
+        update(Stage.VERIFYING, 0.62f, "Verifying SHA-256 checksum")
+        val verification = ChecksumVerifier.verify(archive, RootfsSpec.SHA256)
+        log("sha256 expected=${verification.expected} actual=${verification.actual} match=${verification.matches}")
+        if (!verification.matches) {
+            archive.delete()
+            throw StageAwareException(Stage.VERIFYING, "Checksum mismatch! expected ${verification.expected}, got ${verification.actual}")
+        }
+    }
+
+    /**
+     * Extracts into rootfs.staging, verifies structure, then promotes.
+     * Skipped when a previously completed extraction marker exists.
+     */
+    private suspend fun extractStaged(archive: File) {
+        val completeMarker = File(env.rootfsDir, ".delta-extracted")
+        if (completeMarker.exists() && File(env.rootfsDir, "usr/bin/bash").exists()) {
+            log("rootfs already extracted (marker present) — skipping")
+            return
+        }
+        update(Stage.EXTRACTING, 0.70f, "Extracting rootfs")
+        val staging = File(env.baseDir, "rootfs.staging")
+        staging.deleteRecursively()
+        staging.mkdirs()
+        log("extracting to staging: $staging")
+
+        val entries = try {
+            RootfsExtractor.extract(archive, staging,
+                onProgress = { done, total ->
+                    val frac = if (total > 0) done.toFloat() / total else 0f
+                    update(Stage.EXTRACTING, 0.70f + 0.18f * frac, "Extracting rootfs (${(frac * 100).toInt()}%)")
+                },
+                onLog = { log("extract: $it") }
+            )
+        } catch (e: RootfsExtractor.ExtractionException) {
+            log("extraction error at entry '${e.failedEntry}': ${e.message}")
+            staging.deleteRecursively()
+            throw StageAwareException(Stage.EXTRACTING, e.message ?: "extraction failed", e)
+        }
+        log("staging extraction done: $entries entries")
+
+        // Structural verification before promoting.
+        verifyStaging(staging)
+
+        // Atomic-ish promotion: old rootfs → .old, staging → rootfs.
+        val old = File(env.baseDir, "rootfs.old")
+        old.deleteRecursively()
+        if (env.rootfsDir.exists()) {
+            if (!env.rootfsDir.renameTo(old)) {
+                throw StageAwareException(Stage.EXTRACTING, "Could not rotate the previous rootfs")
+            }
+        }
+        if (!staging.renameTo(env.rootfsDir)) {
+            // Rollback attempt.
+            if (old.exists()) old.renameTo(env.rootfsDir)
+            throw StageAwareException(Stage.EXTRACTING, "Could not promote the staged rootfs")
+        }
+        old.deleteRecursively()
+        completeMarker.writeText("${RootfsSpec.SPEC_ID}\nentries=$entries\nat=${System.currentTimeMillis()}\n")
+        log("rootfs promoted; marker written")
+    }
+
+    private fun verifyStaging(staging: File) {
+        val bash = File(staging, "usr/bin/bash")
+        if (!bash.exists()) throw StageAwareException(Stage.EXTRACTING, "Staged rootfs lacks /usr/bin/bash")
+        val osRelease = File(staging, "etc/os-release")
+        if (!osRelease.exists() || !osRelease.readText().contains("Ubuntu 24.04")) {
+            throw StageAwareException(Stage.EXTRACTING, "Staged rootfs is not Ubuntu 24.04")
+        }
+        // The hard-link pairs that broke the first on-device run. On Android
+        // the untrusted_app SELinux domain denies linkat(), so the extractor
+        // falls back to symlinks — accept either representation.
+        val perl = File(staging, "usr/bin/perl")
+        val perlLink = File(staging, "usr/bin/perl5.38.2")
+        if (!perl.exists() || !perlLink.exists()) {
+            throw StageAwareException(Stage.EXTRACTING, "perl extraction incomplete")
+        }
+        val inoA = Files.getAttribute(perl.toPath(), "unix:ino")
+        val inoB = Files.getAttribute(perlLink.toPath(), "unix:ino")
+        if (inoA != inoB) {
+            val target = runCatching { Files.readSymbolicLink(perlLink.toPath()).toString() }.getOrNull()
+            if (target == null || !target.endsWith("perl")) {
+                throw StageAwareException(Stage.EXTRACTING, "perl hard link/symlink not preserved")
+            }
+            log("perl5.38.2 is a symlink fallback (platform denies hard links) — OK")
+        }
+        log("staging verified: bash+os-release+perl-inode OK")
+    }
+
+    private fun configureStage() {
+        val marker = File(env.rootfsDir, ".delta-configured")
+        if (marker.exists()) {
+            log("configuration already applied (marker present) — skipping apt stage")
+            return
+        }
+        update(Stage.CONFIGURING, 0.89f, "Configuring environment")
+        log("configuring: dns hook + resolv.conf + apt base packages")
         // DNS hook + fail-fast resolv.conf (guest getaddrinfo → in-app
         // forwarder → Android netd; outbound :53 is blocked on Android).
         env.ensureDnsHook().getOrThrow()
-        // Many mobile networks have no IPv6 route; make apt prefer IPv4 so
-        // archive fetches don't stall on unreachable AAAA addresses.
+        // Many mobile networks have no IPv6 route; make apt prefer IPv4.
         File(env.rootfsDir, "etc/apt/apt.conf.d/99delta").apply {
             parentFile?.mkdirs()
             writeText("Acquire::ForceIPv4 \"true\";\n")
         }
-        // Base tooling incl. util-linux (script → real PTY for terminals).
         val pkgList = RootfsSpec.BASE_PACKAGES.joinToString(" ")
         val result = env.runShell(
             "export DEBIAN_FRONTEND=noninteractive; " +
                 "apt-get update -qq && apt-get install -y -qq --no-install-recommends $pkgList",
-            timeoutSeconds = 900
+            timeoutSeconds = 1800
         )
+        log("apt stage exit=${result.exitCode}: ${result.output.takeLast(500)}")
         if (result.exitCode != 0) {
-            // Not fatal: the base system works; agents can be installed later
-            // once connectivity is confirmed. Record for the UI.
+            // Non-fatal: the base system works; record a warning.
             _state.value = _state.value.copy(
-                detail = "Configured with warnings (package install skipped: ${result.exitCode})"
+                detail = "Configured with warnings (package install exit ${result.exitCode})"
             )
+        } else {
+            marker.writeText("at=${System.currentTimeMillis()}\n")
         }
     }
 
@@ -270,12 +406,36 @@ class LinuxRuntime private constructor(private val context: Context) {
         results
     }
 
-    /** Full repair: rebuild rootfs + binaries, keep user home and re-verify. */
+    /**
+     * Full repair: rebuild rootfs + staging from the kept archive (or
+     * re-download if missing), keep user home, re-verify everything.
+     */
     fun repair(): Boolean {
         if (job?.isActive == true) return false
+        log("repair requested: cleaning rootfs/staging/markers (home kept)")
         env.stateFile.delete()
+        File(env.rootfsDir, ".delta-extracted").delete()
+        File(env.rootfsDir, ".delta-configured").delete()
+        File(env.baseDir, "rootfs.staging").deleteRecursively()
+        env.wipeRootfs()
         _state.value = State()
         return start()
+    }
+
+    /**
+     * Clean a failed install: removes staging/partial rootfs and markers but
+     * keeps the downloaded archive and user home, so the next start()
+     * resumes from the archive without re-downloading.
+     */
+    fun cleanFailedInstall() {
+        log("clean failed install requested")
+        File(env.baseDir, "rootfs.staging").deleteRecursively()
+        File(env.baseDir, "rootfs.old").deleteRecursively()
+        env.wipeRootfs()
+        File(env.rootfsDir, ".delta-extracted").delete()
+        File(env.rootfsDir, ".delta-configured").delete()
+        env.stateFile.delete()
+        _state.value = State()
     }
 
     private fun markReady() {
@@ -285,8 +445,38 @@ class LinuxRuntime private constructor(private val context: Context) {
         env.stateFile.outputStream().use { props.store(it, "DELTA environment state") }
     }
 
-    private fun update(stage: Stage, progress: Float, detail: String, error: String? = null, paused: Boolean = false) {
-        _state.value = State(stage, progress.coerceIn(0f, 1f), detail, error, paused)
+    private fun update(
+        stage: Stage,
+        progress: Float,
+        detail: String,
+        error: String? = null,
+        friendlyError: String? = null,
+        paused: Boolean = false
+    ) {
+        _state.value = State(stage, progress.coerceIn(0f, 1f), detail, error, friendlyError, paused)
+    }
+
+    private fun friendlyMessageFor(stage: Stage, t: Throwable): String {
+        val res = when (stage) {
+            Stage.DOWNLOADING -> "The Linux environment couldn't be downloaded. Check your internet connection, then retry — the download resumes where it stopped."
+            Stage.VERIFYING -> "The downloaded package failed its integrity check and was discarded. Retry — DELTA will download a fresh copy."
+            Stage.EXTRACTING -> "The installation package couldn't be unpacked. Auto-repair rebuilds the environment from the downloaded package."
+            Stage.CONFIGURING -> "Part of the environment setup didn't finish. Retry, or run auto-repair for a clean rebuild."
+            Stage.TESTING -> "The environment was installed but didn't pass all runtime checks. See details, then retry or run auto-repair."
+            else -> "Setup didn't complete. See details, then retry or run auto-repair."
+        }
+        return res
+    }
+
+    private class StageAwareException(val stage: Stage, message: String, cause: Throwable? = null) : Exception(message, cause)
+
+    private val logFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+
+    private fun log(line: String) {
+        runCatching {
+            env.logFile.parentFile?.mkdirs()
+            env.logFile.appendText("${logFormat.format(Date())} $line\n")
+        }
     }
 
     companion object {

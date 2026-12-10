@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">دلتا</string>
+    <string name="delta_tagline">منصة وكلاء الذكاء الاصطناعي المحلية الخاصة بك</string>
+    <string name="splash_version">v1.0.0-dev</string>
     <string name="setup_title">تهيئة بيئة دلتا</string>
     <string name="setup_subtitle">جارٍ بناء نظام Linux محلي على جهازك. تتم هذه العملية مرة واحدة فقط.</string>
     <string name="setup_storage_required">مساحة التخزين المطلوبة</string>
@@ -21,6 +23,10 @@
     <string name="updater_update_now">تحديث الآن</string>
     <string name="updater_later">لاحقاً</string>
     <string name="setup_retry">إعادة الإعداد</string>
+    <string name="setup_error_title">لم يكتمل الإعداد</string>
+    <string name="setup_error_details">التفاصيل</string>
+    <string name="setup_error_repair">إصلاح تلقائي</string>
+    <string name="setup_error_retry">إعادة المحاولة</string>
     <string name="stage_download">تنزيل Ubuntu 24.04.5 arm64</string>
     <string name="stage_verify">التحقق من سلامة SHA-256</string>
     <string name="stage_extract">استخراج نظام الملفات Linux</string>

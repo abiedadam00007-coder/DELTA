@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true"
@@ -120,15 +121,84 @@
             android:textSize="13sp"
             android:textColor="@color/delta_text_secondary" />
 
-        <TextView
-            android:id="@+id/setup_error"
+        <!-- Professional error card: friendly message + actions.
+             Raw technical paths never appear here (they live in the
+             details dialog / install log). -->
+        <LinearLayout
+            android:id="@+id/error_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:textSize="13sp"
-            android:textColor="@color/delta_error"
-            android:visibility="gone" />
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_error_card"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_error"
+                    android:contentDescription="@null" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="@string/setup_error_title"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/delta_error" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/error_friendly"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="13sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/delta_text_primary" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_error_details"
+                    style="@style/Delta.GlowButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:text="@string/setup_error_details"
+                    app:backgroundTint="#33F87171" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_error_repair"
+                    style="@style/Delta.GlowButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:text="@string/setup_error_repair" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_error_retry"
+                    style="@style/Delta.GlowButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/setup_error_retry" />
+            </LinearLayout>
+        </LinearLayout>
 
         <!-- Actions -->
         <LinearLayout
@@ -146,15 +216,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
                 android:text="@string/setup_pause" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_retry"
-                style="@style/Delta.GlowButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="@string/setup_retry"
-                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

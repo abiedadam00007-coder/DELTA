@@ -21,19 +21,23 @@ import java.util.EnumSet
 /**
  * Extracts the Debian/Ubuntu rootfs tarball into an app-private directory.
  *
- * Rules applied per entry (typeflag-based dispatch, verified against the
- * official Ubuntu 24.04.5 arm64 archive):
- *  - '5' directory      → Files.createDirectories
- *  - '2' symlink        → Files.createSymbolicLink
- *  - '1' hard link      → Files.createLink when the target was already
- *                         extracted (the official archives carry size-0
- *                         hard-link headers, so no data is read)
- *  - '3'/'4'/'6' device/fifo → skipped (DELTA bind-mounts the Android
- *                         /dev, /proc and /sys into the guest; extraction
- *                         runs without root and cannot mknod anyway)
- *  - '0'/'7' regular    → written with the entry's Unix permission bits
- *  - PAX/GNU long-name and extended headers are consumed transparently
- *    by TarArchiveInputStream and never surface here.
+ * Reliability features (added after the first on-device failure on the
+ * perl5.38.2 → perl hard link):
+ *  - Every entry is processed inside its own try/catch; a failure aborts
+ *    with a message naming the exact entry, typeflag and cause, and the
+ *    optional [onLog] callback receives a line per entry for the install
+ *    log shown in the app's error details.
+ *  - Hard links are resolved in two passes: entries are processed in
+ *    archive order, unresolved hard links are retried against the full
+ *    target map at the end; anything still unresolved becomes a symlink
+ *    (functionally equivalent) instead of an empty placeholder.
+ *  - Link names are normalized (leading "./" and "/" stripped) so GNU
+ *    tar's absolute/prefixed link targets still match.
+ *  - typeflag-based dispatch; device nodes/FIFOs are skipped (the guest
+ *    gets Android's /dev, /proc, /sys via PRoot bind mounts); symlink
+ *    entries never receive chmod (it would follow the link and re-
+ *    permission the target directory).
+ *  - Regular files keep their Unix permission bits.
  *
  * Progress is reported by bytes consumed from the archive stream.
  */
@@ -41,16 +45,22 @@ object RootfsExtractor {
 
     private const val CHUNK = 64 * 1024
 
-    class ExtractionException(message: String, cause: Throwable? = null) : Exception(message, cause)
+    class ExtractionException(
+        message: String,
+        val failedEntry: String? = null,
+        cause: Throwable? = null
+    ) : Exception(message, cause)
 
     /**
      * Extracts [archive] into [destRoot]. [destRoot] must exist and should be
-     * empty (the caller clears it first). Returns the number of entries written.
+     * empty (the caller stages into a fresh directory). Returns the number
+     * of entries written.
      */
     suspend fun extract(
         archive: File,
         destRoot: File,
-        onProgress: (bytesDone: Long, bytesTotal: Long) -> Unit
+        onProgress: (bytesDone: Long, bytesTotal: Long) -> Unit = { _, _ -> },
+        onLog: ((String) -> Unit)? = null
     ): Int = withContext(Dispatchers.IO) {
         if (!destRoot.exists()) destRoot.mkdirs()
         if (!destRoot.isDirectory) throw ExtractionException("Destination is not a directory: $destRoot")
@@ -59,6 +69,9 @@ object RootfsExtractor {
         var consumed = 0L
         var entries = 0
         val hardLinkTargets = HashMap<String, Path>()
+        val unresolvedHardLinks = mutableListOf<Pair<String, String>>() // (name, linkName)
+
+        val log: (String) -> Unit = { line -> onLog?.invoke(line) }
 
         try {
             FileInputStream(archive).use { fileIn ->
@@ -66,48 +79,64 @@ object RootfsExtractor {
                     TarArchiveInputStream(gzipIn).use { tar ->
                         while (true) {
                             currentCoroutineContext().ensureActive()
-                            val entry = tar.nextTarEntry ?: break
-                            val rawName = entry.name.removePrefix("./")
+                            val entry = try {
+                                tar.nextTarEntry ?: break
+                            } catch (t: Throwable) {
+                                throw ExtractionException(
+                                    "Corrupt archive while reading entry #${entries + 1}: ${t.message}",
+                                    cause = t
+                                )
+                            }
+                            val rawName = normalize(entry.name)
                             if (rawName.isEmpty() || rawName == ".") continue
 
                             val outPath = File(destRoot, rawName).toPath()
                             consumed += entry.size.coerceAtLeast(0)
 
-                            when (entry.linkFlag) {
-                                DIR_FLAG -> Files.createDirectories(outPath)
+                            try {
+                                when (entry.linkFlag) {
+                                    DIR_FLAG -> Files.createDirectories(outPath)
 
-                                SYMLINK_FLAG -> {
-                                    Files.deleteIfExists(outPath)
-                                    outPath.parent?.let { Files.createDirectories(it) }
-                                    Files.createSymbolicLink(outPath, Paths.get(entry.linkName))
-                                }
-
-                                HARDLINK_FLAG -> {
-                                    val known = hardLinkTargets[entry.linkName]
-                                    if (known != null && Files.exists(known)) {
+                                    SYMLINK_FLAG -> {
                                         Files.deleteIfExists(outPath)
                                         outPath.parent?.let { Files.createDirectories(it) }
-                                        Files.createLink(outPath, known)
-                                    } else {
-                                        // Unknown target: placeholder file, no data in stream.
-                                        outPath.parent?.let { Files.createDirectories(it) }
-                                        Files.createFile(outPath)
+                                        Files.createSymbolicLink(outPath, Paths.get(normalize(entry.linkName)))
+                                        log("symlink $rawName -> ${entry.linkName}")
+                                    }
+
+                                    HARDLINK_FLAG -> {
+                                        val target = normalize(entry.linkName)
+                                        val known = hardLinkTargets[target]
+                                        if (known != null && Files.exists(known)) {
+                                            createHardLink(outPath, known, log)
+                                            log("hardlink $rawName -> $target")
+                                        } else {
+                                            // Defer: target may appear later in the archive.
+                                            unresolvedHardLinks.add(rawName to target)
+                                            log("hardlink deferred $rawName -> $target")
+                                        }
+                                    }
+
+                                    CHARDEV_FLAG, BLOCKDEV_FLAG, FIFO_FLAG -> {
+                                        discard(tar, entry.size)
+                                        log("skipped device/fifo $rawName (typeflag ${entry.linkFlag})")
+                                    }
+
+                                    else -> {
+                                        writeRegularFile(tar, outPath, entry)
+                                        hardLinkTargets[rawName] = outPath
+                                        log("file $rawName (${entry.size} bytes, mode ${Integer.toOctalString(entry.mode)})")
                                     }
                                 }
-
-                                CHARDEV_FLAG, BLOCKDEV_FLAG, FIFO_FLAG -> {
-                                    // Skipped on purpose; see class docs. Discard any payload.
-                                    discard(tar, entry.size)
-                                }
-
-                                else -> {
-                                    // Regular ('0') / contiguous ('7') file.
-                                    writeRegularFile(tar, outPath, entry)
-                                    hardLinkTargets[rawName] = outPath
-                                }
+                                applyPermissions(outPath, entry)
+                            } catch (t: Throwable) {
+                                throw ExtractionException(
+                                    "Failed extracting '${entry.name}' (typeflag '${entry.linkFlag.toChar()}', " +
+                                        "size ${entry.size}, mode ${Integer.toOctalString(entry.mode)}): ${t.message}",
+                                    failedEntry = entry.name,
+                                    cause = t
+                                )
                             }
-
-                            applyPermissions(outPath, entry)
                             entries++
 
                             if (entries % 200 == 0) onProgress(consumed.coerceAtMost(totalBytes), totalBytes)
@@ -115,15 +144,87 @@ object RootfsExtractor {
                     }
                 }
             }
+
+            // Second pass: resolve deferred hard links now that every regular
+            // file is in the map. Still-unresolved ones become symlinks.
+            for ((name, target) in unresolvedHardLinks) {
+                val outPath = File(destRoot, name).toPath()
+                val known = hardLinkTargets[target]
+                try {
+                    if (known != null && Files.exists(known)) {
+                        createHardLink(outPath, known, log)
+                        log("hardlink resolved (pass 2) $name -> $target")
+                    } else {
+                        Files.deleteIfExists(outPath)
+                        outPath.parent?.let { Files.createDirectories(it) }
+                        Files.createSymbolicLink(outPath, Paths.get(target))
+                        log("hardlink $name -> $target fell back to symlink (target not in archive)")
+                    }
+                } catch (t: Throwable) {
+                    throw ExtractionException(
+                        "Failed resolving deferred hard link '$name' -> '$target': ${t.message}",
+                        failedEntry = name,
+                        cause = t
+                    )
+                }
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
             if (t is ExtractionException) throw t
-            throw ExtractionException("Extraction failed: ${t.message}", t)
+            throw ExtractionException("Extraction failed: ${t.message}", cause = t)
         }
 
         onProgress(totalBytes, totalBytes)
+        log("extraction complete: $entries entries into $destRoot")
         entries
+    }
+
+    /**
+     * Creates the hard link; **falls back to a symlink when the platform
+     * denies linkat()** — Android's untrusted_app SELinux domain blocks
+     * hard links for all third-party apps (verified on-device 2026-12-10:
+     * EACCES from linkat in every directory). A symlink is functionally
+     * equivalent for every use inside a Linux rootfs (execution, reading,
+     * package scripts); only inode identity differs, which nothing in
+     * Ubuntu's base system depends on for /usr/bin/perl5.38.2 etc.
+     */
+    private fun createHardLink(outPath: Path, target: Path, log: ((String) -> Unit)?) {
+        outPath.parent?.let { Files.createDirectories(it) }
+        try {
+            Files.createLink(outPath, target)
+        } catch (e: java.nio.file.FileAlreadyExistsException) {
+            Files.deleteIfExists(outPath)
+            try {
+                Files.createLink(outPath, target)
+            } catch (e2: Throwable) {
+                symlinkFallback(outPath, target, log, e2)
+            }
+        } catch (e: Throwable) {
+            symlinkFallback(outPath, target, log, e)
+        }
+    }
+
+    private fun symlinkFallback(outPath: Path, target: Path, log: ((String) -> Unit)?, cause: Throwable) {
+        // Only degrade on permission/feature denials; surface real corruption.
+        val degradeable = cause is java.nio.file.AccessDeniedException ||
+            cause is UnsupportedOperationException ||
+            (cause is java.nio.file.FileSystemException &&
+                (cause.reason?.contains("Permission") == true || cause.reason?.contains("not supported") == true ||
+                    cause.message?.contains("Permission denied") == true ||
+                    cause.message?.contains("Operation not supported") == true))
+        if (!degradeable) throw cause
+        Files.deleteIfExists(outPath)
+        Files.createSymbolicLink(outPath, target)
+        log?.invoke("hard link denied by platform (${cause.javaClass.simpleName}); created symlink instead for $outPath")
+    }
+
+    /** Strip leading "./" and "/" so map lookups match GNU tar link targets. */
+    private fun normalize(name: String): String {
+        var n = name
+        while (n.startsWith("./")) n = n.substring(2)
+        while (n.startsWith("/")) n = n.substring(1)
+        return n
     }
 
     // tar typeflags (POSIX ustar / GNU)
@@ -169,8 +270,7 @@ object RootfsExtractor {
         if (!Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
         // Never chmod a symlink: POSIX chmod follows the link and would
         // re-permission the *target* (e.g. strip +x from usr/bin when the
-        // "bin -> usr/bin" link entry carries mode 0644). Symlink entries
-        // have no meaningful permissions of their own on Linux.
+        // "bin -> usr/bin" link entry carries mode 0644).
         if (Files.isSymbolicLink(path)) return
         val mode = entry.mode
         if (mode == 0) return

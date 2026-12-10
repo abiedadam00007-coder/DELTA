@@ -40,6 +40,7 @@ class ProotEnvironment(private val context: Context, private val spec: RootfsSpe
     val homeDir: File get() = File(baseDir, "home")
     val downloadDir: File get() = File(baseDir, "downloads")
     val stateFile: File get() = File(baseDir, "state.properties")
+    val logFile: File get() = File(baseDir, "logs/install.log")
     val prootBin: File get() = File(binDir, "proot")
 
     /** Guest-side DNS hook (LD_PRELOAD), rebuilt into the rootfs on configure. */

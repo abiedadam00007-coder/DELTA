@@ -17,6 +17,13 @@
         <item name="android:padding">16dp</item>
     </style>
 
+    <!-- Splash: plain navy window, no action bar, no animation flash -->
+    <style name="Theme.Delta.Splash" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@drawable/bg_delta_gradient</item>
+        <item name="android:statusBarColor">@color/delta_navy_deep</item>
+        <item name="android:navigationBarColor">@color/delta_navy_deep</item>
+    </style>
+
     <style name="Delta.GlowButton" parent="Widget.Material3.Button">
         <item name="backgroundTint">@color/delta_purple</item>
         <item name="android:textColor">@color/delta_text_primary</item>

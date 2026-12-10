@@ -102,14 +102,25 @@ class AgentManager private constructor(private val context: Context) {
                     }
                     ensureNode()
                     mutate(agent) { it.copy(detail = "npm install -g ${agent.npmPackage}…") }
-                    val install = env.runShell(
+                    var install = env.runShell(
                         "npm install -g ${agent.npmPackage} --no-fund --no-audit",
                         timeoutSeconds = 1800
                     )
                     if (install.exitCode != 0) {
                         throw AgentException("npm install failed (${install.exitCode}): ${install.output.takeLast(400)}")
                     }
-                    val version = verifyInstalled(agent)
+                    var version = verifyInstalled(agent)
+                    // Some npm versions (supply-chain hardening) skip package
+                    // install scripts unless explicitly allowed; retry once.
+                    if (version.isBlank() || install.output.contains("allow-scripts")) {
+                        val retry = env.runShell(
+                            "npm install -g --allow-scripts=${agent.npmPackage} ${agent.npmPackage} --no-fund --no-audit" +
+                                " || npm config set allow-scripts=${agent.npmPackage} --location=user" +
+                                " && npm install -g ${agent.npmPackage} --no-fund --no-audit",
+                            timeoutSeconds = 1800
+                        )
+                        if (retry.exitCode == 0) version = verifyInstalled(agent)
+                    }
                     persist(agent, version)
                     mutate(agent) {
                         it.copy(installState = InstallState.INSTALLED, version = version, detail = "Installed and verified")

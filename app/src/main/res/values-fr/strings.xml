@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DELTA</string>
+    <string name="delta_tagline">Votre plateforme d\'agents IA locale</string>
+    <string name="splash_version">v1.0.0-dev</string>
     <string name="setup_title">Initialisation de l\'environnement DELTA</string>
     <string name="setup_subtitle">Création d\'un environnement Linux local sur votre appareil.Cette opération n\'a lieu qu\'une fois.</string>
     <string name="setup_storage_required">Stockage requis</string>
@@ -21,6 +23,10 @@
     <string name="updater_update_now">Mettre à jour</string>
     <string name="updater_later">Plus tard</string>
     <string name="setup_retry">Reconfigurer</string>
+    <string name="setup_error_title">L\'installation n\'a pas abouti</string>
+    <string name="setup_error_details">Détails</string>
+    <string name="setup_error_repair">Réparation auto</string>
+    <string name="setup_error_retry">Réessayer</string>
     <string name="stage_download">Télécharger Ubuntu 24.04.5 arm64</string>
     <string name="stage_verify">Vérifier l\'intégrité SHA-256</string>
     <string name="stage_extract">Extraire le système de fichiers Linux</string>

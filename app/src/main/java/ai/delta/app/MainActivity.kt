@@ -82,12 +82,25 @@ class MainActivity : AppCompatActivity() {
         if (currentScreen == screen && screen != Screen.TERMINAL) return
         currentScreen = screen
         root.removeAllViews()
-        when (screen) {
+        val view: View = when (screen) {
             Screen.SETUP -> bindSetupView()
             Screen.HOME -> bindHomeView()
             Screen.AGENTS -> bindAgentsView()
             Screen.TERMINAL -> bindTerminalView()
         }
+        animateIn(view)
+    }
+
+    /** Smooth fade + rise for every screen change (DELTA motion language). */
+    private fun animateIn(view: View) {
+        view.alpha = 0f
+        view.translationY = 20f
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(ai.delta.designsystem.DeltaBranding.MOTION_MEDIUM_MS)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
     }
 
     // ---- setup screen ---------------------------------------------------------
@@ -104,9 +117,9 @@ class MainActivity : AppCompatActivity() {
     private var stageRows = listOf<View>()
     private var progressBar: ProgressBar? = null
     private var detailText: TextView? = null
-    private var errorText: TextView? = null
+    private var errorCard: LinearLayout? = null
+    private var errorFriendly: TextView? = null
     private var pauseButton: MaterialButton? = null
-    private var retryButton: MaterialButton? = null
 
     private fun bindSetupView() {
         val view = layoutInflater.inflate(ai.delta.app.R.layout.view_setup, root, false)
@@ -128,16 +141,64 @@ class MainActivity : AppCompatActivity() {
 
         progressBar = view.findViewById(ai.delta.app.R.id.setup_progress)
         detailText = view.findViewById(ai.delta.app.R.id.setup_detail)
-        errorText = view.findViewById(ai.delta.app.R.id.setup_error)
+        errorCard = view.findViewById(ai.delta.app.R.id.error_card)
+        errorFriendly = view.findViewById(ai.delta.app.R.id.error_friendly)
         pauseButton = view.findViewById(ai.delta.app.R.id.btn_pause_resume)
-        retryButton = view.findViewById(ai.delta.app.R.id.btn_retry)
 
         pauseButton?.setOnClickListener {
             if (runtime.state.value.paused) runtime.resume() else runtime.pause()
         }
-        retryButton?.setOnClickListener { runtime.repair() }
+
+        view.findViewById<MaterialButton>(ai.delta.app.R.id.btn_error_details).setOnClickListener {
+            showTechnicalDetails()
+        }
+        view.findViewById<MaterialButton>(ai.delta.app.R.id.btn_error_repair).setOnClickListener {
+            logToInstall("user triggered auto-repair")
+            runtime.repair()
+        }
+        view.findViewById<MaterialButton>(ai.delta.app.R.id.btn_error_retry).setOnClickListener {
+            logToInstall("user triggered retry")
+            runtime.start()
+        }
 
         runtime.start()
+    }
+
+    private fun logToInstall(message: String) {
+        // Best-effort: the runtime log lives in app-private storage; the UI
+        // only needs the action recorded for post-mortem debugging.
+        runCatching {
+            val f = java.io.File(filesDir, "delta-linux/logs/install.log")
+            f.parentFile?.mkdirs()
+            f.appendText("${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())} UI: $message\n")
+        }
+    }
+
+    /** Technical error + install-log tail in a scrollable dialog. */
+    private fun showTechnicalDetails() {
+        val state = runtime.state.value
+        val scroll = ScrollView(this).apply {
+            val tv = TextView(context).apply {
+                text = buildString {
+                    appendLine("Stage: ${state.stage}")
+                    appendLine("Error: ${state.error ?: "(none)"}")
+                    appendLine()
+                    appendLine("--- install log (last 200 lines) ---")
+                    append(runtime.recentLog(200))
+                }
+                textSize = 11f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextColor(0xFF94A3B8.toInt())
+                setPadding(24, 24, 24, 24)
+                textIsSelectable = true
+            }
+            addView(tv)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.setup_error_details)
+            .setView(scroll)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun bindSetup(state: LinuxRuntime.State) {
@@ -165,17 +226,20 @@ class MainActivity : AppCompatActivity() {
         }
         progressBar?.progress = (state.progress * 1000).toInt()
         detailText?.text = state.detail
-        val error = state.error
-        errorText?.visibility = if (error != null) View.VISIBLE else View.GONE
-        errorText?.text = error ?: ""
+        val friendly = state.friendlyError
+        if (state.stage == LinuxRuntime.Stage.FAILED && friendly != null) {
+            errorCard?.visibility = View.VISIBLE
+            errorFriendly?.text = friendly
+        } else {
+            errorCard?.visibility = View.GONE
+        }
         pauseButton?.setText(
             if (state.paused) ai.delta.app.R.string.setup_resume
             else ai.delta.app.R.string.setup_pause
         )
         pauseButton?.isEnabled = state.stage != LinuxRuntime.Stage.IDLE &&
-            state.stage != LinuxRuntime.Stage.READY
-        retryButton?.visibility =
-            if (state.stage == LinuxRuntime.Stage.FAILED) View.VISIBLE else View.GONE
+            state.stage != LinuxRuntime.Stage.READY &&
+            state.stage != LinuxRuntime.Stage.FAILED
     }
 
     // ---- home screen ----------------------------------------------------------

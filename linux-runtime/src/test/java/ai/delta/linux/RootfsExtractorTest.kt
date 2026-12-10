@@ -66,7 +66,7 @@ class RootfsExtractorTest {
         }
 
         val dest = tmp.newFolder("out")
-        val entries = RootfsExtractor.extract(archive, dest) { _, _ -> }
+        val entries = RootfsExtractor.extract(archive, dest, onProgress = { _, _ -> })
 
         // usr/ + usr/bin/ + hello + readme + bin symlink = 5
         assertEquals(5, entries)
@@ -96,7 +96,7 @@ class RootfsExtractorTest {
         }
 
         val dest = tmp.newFolder("out2")
-        RootfsExtractor.extract(archive, dest) { _, _ -> }
+        RootfsExtractor.extract(archive, dest, onProgress = { _, _ -> })
         assertTrue(File(dest, "etc/hostname").exists())
         // No device node was created (extraction runs without root).
         assertTrue(!File(dest, "dev/null").exists())

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DELTA</string>
+    <string name="delta_tagline">Your local AI agent platform</string>
+    <string name="splash_version">v1.0.0-dev</string>
     <string name="setup_title">Initializing DELTA Environment</string>
     <string name="setup_subtitle">Building a local Linux runtime on your device. This runs once.</string>
     <string name="setup_storage_required">Required storage</string>
@@ -21,6 +23,10 @@
     <string name="updater_update_now">Update Now</string>
     <string name="updater_later">Later</string>
     <string name="setup_retry">Retry setup</string>
+    <string name="setup_error_title">Setup didn\'t complete</string>
+    <string name="setup_error_details">Details</string>
+    <string name="setup_error_repair">Auto-repair</string>
+    <string name="setup_error_retry">Retry</string>
     <string name="stage_download">Download Ubuntu 24.04.5 arm64</string>
     <string name="stage_verify">Verify SHA-256 integrity</string>
     <string name="stage_extract">Extract Linux rootfs</string>

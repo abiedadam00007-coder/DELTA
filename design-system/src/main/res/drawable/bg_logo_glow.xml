@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Soft radial glow behind the DELTA logo (purple core, blue halo, transparent edge) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="50%"
+                android:startColor="#408B5CF6"
+                android:centerColor="#1A38BDF8"
+                android:endColor="#000A0E1A" />
+        </shape>
+    </item>
+</layer-list>
