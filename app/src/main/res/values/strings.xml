@@ -43,4 +43,18 @@
     <string name="terminal_hint">Type a command…</string>
     <string name="terminal_send">Send</string>
     <string name="terminal_stop">Stop</string>
+    <string name="terminal_title_agent">DELTA Terminal — %1$s</string>
+    <string name="agents_title">AI Agents</string>
+    <string name="agents_subtitle">Real CLI coding agents installed inside your local Linux environment. An agent counts as installed only after it executes and reports its version.</string>
+    <string name="agents_hint">Agents run on your device through PRoot. Each keeps its own configuration and memory.</string>
+    <string name="home_open_agents">Manage AI agents</string>
+    <string name="agent_retry">Retry</string>
+    <string name="agent_state_not_installed">Not installed</string>
+    <string name="agent_state_installing">Installing…</string>
+    <string name="agent_state_updating">Updating…</string>
+    <string name="agent_state_failed">Failed</string>
+    <string name="agent_state_installed">Installed</string>
+    <string name="agent_state_running">Running</string>
+    <string name="agent_version">Version %1$s</string>
+    <string name="agent_resources">CPU %1$s%%  •  RAM %2$s MB</string>
 </resources>

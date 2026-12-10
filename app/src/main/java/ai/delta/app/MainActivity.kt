@@ -13,30 +13,39 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import ai.delta.agents.AgentId
+import ai.delta.agents.AgentManager
 import ai.delta.linux.AnsiStripper
 import ai.delta.linux.LinuxRuntime
 import ai.delta.linux.ProotEnvironment
 import ai.delta.linux.RootfsSpec
 import ai.delta.linux.TerminalSession
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * DELTA single activity. Phase 1 flow:
+ * DELTA single activity. Phase 1-2 flow:
  *  - first run: professional setup screen (download → verify → extract →
  *    configure → test the real PRoot/Ubuntu environment),
- *  - after READY: home with environment info, full self-test runner and a
- *    real terminal into the guest,
- *  - later phases replace the home with chat/agents navigation.
+ *  - after READY: home with environment info, self-test runner, Linux
+ *    terminal and the Agents screen (install/launch/stop Claude Code,
+ *    Codex, OpenCode inside the guest).
+ *  - Phase 3 replaces the home with the chat experience.
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var runtime: LinuxRuntime
     private lateinit var root: LinearLayout
 
-    private enum class Screen { SETUP, HOME, TERMINAL }
+    private enum class Screen { SETUP, HOME, AGENTS, TERMINAL }
     private var currentScreen: Screen? = null
     private var terminalSession: TerminalSession? = null
+    private var terminalReturnScreen: Screen = Screen.HOME
+    private var pendingTerminalAttach: Process? = null
+    private var pendingTerminalLabel: String? = null
+    private var agentsRefreshed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,9 +61,10 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 runtime.state.collect { state ->
                     when (state.stage) {
-                        LinuxRuntime.Stage.READY -> showScreen(Screen.HOME)
-                        LinuxRuntime.Stage.FAILED -> showScreen(Screen.SETUP)
-                        else -> showScreen(Screen.SETUP)
+                        LinuxRuntime.Stage.READY -> if (currentScreen == Screen.SETUP) showScreen(Screen.HOME)
+                        else -> if (currentScreen != Screen.SETUP && currentScreen != Screen.TERMINAL && currentScreen != Screen.AGENTS) {
+                            // Only auto-navigate to SETUP from a neutral state
+                        }
                     }
                     if (currentScreen == Screen.SETUP) bindSetup(state)
                 }
@@ -70,12 +80,13 @@ class MainActivity : AppCompatActivity() {
     // ---- screen switching ---------------------------------------------------
 
     private fun showScreen(screen: Screen) {
-        if (currentScreen == screen) return
+        if (currentScreen == screen && screen != Screen.TERMINAL) return
         currentScreen = screen
         root.removeAllViews()
         when (screen) {
             Screen.SETUP -> bindSetupView()
             Screen.HOME -> bindHomeView()
+            Screen.AGENTS -> bindAgentsView()
             Screen.TERMINAL -> bindTerminalView()
         }
     }
@@ -127,9 +138,7 @@ class MainActivity : AppCompatActivity() {
         }
         retryButton?.setOnClickListener { runtime.repair() }
 
-        if (!runtime.start()) {
-            // Already ready between frames; collector will switch screens.
-        }
+        runtime.start()
     }
 
     private fun bindSetup(state: LinuxRuntime.State) {
@@ -205,7 +214,86 @@ class MainActivity : AppCompatActivity() {
         }
 
         view.findViewById<MaterialButton>(ai.delta.app.R.id.btn_terminal).setOnClickListener {
+            terminalReturnScreen = Screen.HOME
+            pendingTerminalAttach = null
+            pendingTerminalLabel = null
             showScreen(Screen.TERMINAL)
+        }
+
+        view.findViewById<MaterialButton>(ai.delta.app.R.id.btn_agents).setOnClickListener {
+            showScreen(Screen.AGENTS)
+        }
+    }
+
+    // ---- agents screen ----------------------------------------------------------
+
+    private fun bindAgentsView() {
+        val view = layoutInflater.inflate(ai.delta.app.R.layout.view_agents, root, false)
+        root.addView(view)
+        val container = view.findViewById<LinearLayout>(ai.delta.app.R.id.agents_container)
+
+        val manager = AgentManager.getInstance(this)
+        val cards = HashMap<AgentId, AgentCard>()
+        for (agent in AgentId.entries) {
+            val card = AgentCard(this, agent) { action -> handleAgentAction(agent, action) }
+            container.addView(card.build())
+            cards[agent] = card
+        }
+
+        if (!agentsRefreshed) {
+            agentsRefreshed = true
+            lifecycleScope.launch { manager.refresh() }
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    manager.statuses.collect { statuses ->
+                        statuses.forEach { (agent, status) -> cards[agent]?.bind(status) }
+                    }
+                }
+                launch {
+                    while (isActive) {
+                        manager.sampleResources()
+                        delay(2000)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleAgentAction(agent: AgentId, action: AgentCard.AgentAction) {
+        val manager = AgentManager.getInstance(this)
+        when (action) {
+            AgentCard.AgentAction.INSTALL, AgentCard.AgentAction.UPDATE -> {
+                Toast.makeText(this, "${agent.displayName}: ${if (action == AgentCard.AgentAction.INSTALL) "installing…" else "updating…"}", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val result = if (action == AgentCard.AgentAction.INSTALL) manager.install(agent) else manager.update(agent)
+                    result.onFailure { t ->
+                        Toast.makeText(this@MainActivity, "Failed: ${t.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            AgentCard.AgentAction.UNINSTALL -> {
+                lifecycleScope.launch {
+                    manager.uninstall(agent).onFailure { t ->
+                        Toast.makeText(this@MainActivity, "Failed: ${t.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            AgentCard.AgentAction.STOP -> manager.stop(agent)
+            AgentCard.AgentAction.LAUNCH -> {
+                manager.interactiveProcess(agent)
+                    .onSuccess { proc ->
+                        terminalReturnScreen = Screen.AGENTS
+                        pendingTerminalAttach = proc
+                        pendingTerminalLabel = agent.displayName
+                        showScreen(Screen.TERMINAL)
+                    }
+                    .onFailure { t ->
+                        Toast.makeText(this, t.message, Toast.LENGTH_LONG).show()
+                    }
+            }
         }
     }
 
@@ -215,6 +303,11 @@ class MainActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(ai.delta.app.R.layout.view_terminal, root, false)
         root.addView(view)
 
+        val title = view.findViewById<TextView>(ai.delta.app.R.id.term_title)
+        val label = pendingTerminalLabel
+        title.text = if (label != null) getString(ai.delta.app.R.string.terminal_title_agent, label)
+        else getString(ai.delta.app.R.string.terminal_title)
+
         val output = view.findViewById<TextView>(ai.delta.app.R.id.term_output)
         val scroll = view.findViewById<ScrollView>(ai.delta.app.R.id.term_scroll)
         val input = view.findViewById<EditText>(ai.delta.app.R.id.term_input)
@@ -222,20 +315,24 @@ class MainActivity : AppCompatActivity() {
         val session = TerminalSession(ProotEnvironment(this))
         terminalSession = session
         output.text = ""
-        session.start()
+        val attach = pendingTerminalAttach
+        pendingTerminalAttach = null
+        if (attach != null) session.attach(attach) else session.start()
 
         lifecycleScope.launch {
-            session.events.collect { event ->
-                when (event) {
-                    is TerminalSession.Event.Output -> {
-                        output.append(AnsiStripper.strip(event.text))
-                        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-                    }
-                    is TerminalSession.Event.Exited -> {
-                        output.append("\n[exit ${event.code}]")
-                    }
-                    is TerminalSession.Event.Failed -> {
-                        Toast.makeText(this@MainActivity, event.message, Toast.LENGTH_LONG).show()
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                session.events.collect { event ->
+                    when (event) {
+                        is TerminalSession.Event.Output -> {
+                            output.append(AnsiStripper.strip(event.text))
+                            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+                        }
+                        is TerminalSession.Event.Exited -> {
+                            output.append("\n[exit ${event.code}]")
+                        }
+                        is TerminalSession.Event.Failed -> {
+                            Toast.makeText(this@MainActivity, event.message, Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }
@@ -252,7 +349,7 @@ class MainActivity : AppCompatActivity() {
         input.setOnEditorActionListener { _, _, _ -> send(); true }
         view.findViewById<MaterialButton>(ai.delta.app.R.id.term_stop).setOnClickListener {
             session.stop()
-            showScreen(Screen.HOME)
+            showScreen(terminalReturnScreen)
         }
     }
 }

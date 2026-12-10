@@ -58,6 +58,14 @@
                 android:layout_marginTop="8dp"
                 android:text="@string/home_open_terminal" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_agents"
+                style="@style/Delta.GlowButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/home_open_agents" />
+
             <TextView
                 android:id="@+id/selftest_output"
                 android:layout_width="match_parent"

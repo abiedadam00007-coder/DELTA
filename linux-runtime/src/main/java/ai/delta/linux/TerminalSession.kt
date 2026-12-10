@@ -45,6 +45,17 @@ class TerminalSession(
 
     val isRunning: Boolean get() = process?.let { it.isAlive } == true
 
+    /**
+     * Attaches to an externally started process (e.g. an agent session
+     * launched by AgentManager). Reads its output and writes to its input;
+     * does not own the process lifecycle.
+     */
+    fun attach(proc: Process) {
+        stop()
+        process = proc
+        spawnReader(proc)
+    }
+
     /** Starts the session. Emits [Event.Output] chunks and a final [Event.Exited]. */
     fun start(usePty: Boolean = true) {
         stop()
@@ -61,7 +72,10 @@ class TerminalSession(
             return
         }
         process = proc
+        spawnReader(proc)
+    }
 
+    private fun spawnReader(proc: Process) {
         val decoder: CharsetDecoder = StandardCharsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPLACE)
             .onUnmappableCharacter(CodingErrorAction.REPLACE)

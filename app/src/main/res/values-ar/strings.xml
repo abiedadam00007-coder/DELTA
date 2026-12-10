@@ -43,4 +43,18 @@
     <string name="terminal_hint">اكتب أمراً…</string>
     <string name="terminal_send">إرسال</string>
     <string name="terminal_stop">إيقاف</string>
+    <string name="terminal_title_agent">طرفية دلتا — %1$s</string>
+    <string name="agents_title">الوكلاء الأذكياء</string>
+    <string name="agents_subtitle">وكلاء برمجية حقيقية مثبتون داخل بيئة Linux المحلية لديك. يُعتبر الوكيل مثبتاً فقط بعد تنفيذه والإبلاغ عن إصداره.</string>
+    <string name="agents_hint">يعمل الوكلاء على جهازك عبر PRoot. احتفظ كل وكيل بإعداداته وذاكرته الخاصة.</string>
+    <string name="home_open_agents">إدارة الوكلاء الأذكياء</string>
+    <string name="agent_retry">إعادة المحاولة</string>
+    <string name="agent_state_not_installed">غير مثبت</string>
+    <string name="agent_state_installing">جارٍ التثبيت…</string>
+    <string name="agent_state_updating">جارٍ التحديث…</string>
+    <string name="agent_state_failed">فشل</string>
+    <string name="agent_state_installed">مثبت</string>
+    <string name="agent_state_running">يعمل</string>
+    <string name="agent_version">الإصدار %1$s</string>
+    <string name="agent_resources">المعالج %1$s%%  •  الذاكرة %2$s م.ب</string>
 </resources>
