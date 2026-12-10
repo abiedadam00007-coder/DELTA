@@ -168,17 +168,17 @@ object RootfsExtractor {
     private fun applyPermissions(path: Path, entry: TarArchiveEntry) {
         if (!Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
         val mode = entry.mode
-        if (mode == 0L) return
+        if (mode == 0) return
         val perms = EnumSet.noneOf(PosixFilePermission::class.java)
-        if (mode and 0x100 != 0L) perms.add(PosixFilePermission.OWNER_READ)
-        if (mode and 0x080 != 0L) perms.add(PosixFilePermission.OWNER_WRITE)
-        if (mode and 0x040 != 0L) perms.add(PosixFilePermission.OWNER_EXECUTE)
-        if (mode and 0x020 != 0L) perms.add(PosixFilePermission.GROUP_READ)
-        if (mode and 0x010 != 0L) perms.add(PosixFilePermission.GROUP_WRITE)
-        if (mode and 0x008 != 0L) perms.add(PosixFilePermission.GROUP_EXECUTE)
-        if (mode and 0x004 != 0L) perms.add(PosixFilePermission.OTHERS_READ)
-        if (mode and 0x002 != 0L) perms.add(PosixFilePermission.OTHERS_WRITE)
-        if (mode and 0x001 != 0L) perms.add(PosixFilePermission.OTHERS_EXECUTE)
+        if (mode and 0x100 != 0) perms.add(PosixFilePermission.OWNER_READ)
+        if (mode and 0x080 != 0) perms.add(PosixFilePermission.OWNER_WRITE)
+        if (mode and 0x040 != 0) perms.add(PosixFilePermission.OWNER_EXECUTE)
+        if (mode and 0x020 != 0) perms.add(PosixFilePermission.GROUP_READ)
+        if (mode and 0x010 != 0) perms.add(PosixFilePermission.GROUP_WRITE)
+        if (mode and 0x008 != 0) perms.add(PosixFilePermission.GROUP_EXECUTE)
+        if (mode and 0x004 != 0) perms.add(PosixFilePermission.OTHERS_READ)
+        if (mode and 0x002 != 0) perms.add(PosixFilePermission.OTHERS_WRITE)
+        if (mode and 0x001 != 0) perms.add(PosixFilePermission.OTHERS_EXECUTE)
         try {
             Files.setPosixFilePermissions(path, perms)
         } catch (_: UnsupportedOperationException) {

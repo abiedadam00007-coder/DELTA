@@ -3,11 +3,12 @@ package ai.delta.linux
 /**
  * Minimal ANSI/VT100 handling for DELTA's terminal view.
  *
- * Phase 1 renders a plain-text stream: CSI/OSC sequences are removed, CR
- * and BS are normalised so output stays readable. A full VT100 screen
- * buffer (cursor addressing, alternate screen, colors) lands with the
- * Phase 3 chat/terminal polish — the session itself already speaks real
- * PTY protocol, so upgrading the renderer later changes nothing else.
+ * Phase 1 renders a plain-text stream: CSI/OSC sequences are removed, a
+ * lone carriage return keeps the last segment of its line (terminal
+ * overwrite approximation), CR/LF normalise to newlines. A full VT100
+ * screen buffer (cursor addressing, alternate screen, colors) lands with
+ * the Phase 3 UI polish — the session itself already speaks real PTY
+ * protocol, so upgrading the renderer later changes nothing else.
  */
 object AnsiStripper {
 
@@ -20,15 +21,13 @@ object AnsiStripper {
         s = OSC_REGEX.replace(s, "")
         s = CSI_REGEX.replace(s, "")
         s = OTHER_ESCAPES.replace(s, "")
-        // Carriage returns overwrite the current line in a real terminal;
-        // for the plain renderer keep the last segment.
-        s = s.replace(Regex("[^\r\n]*\r(?![^\r\n])")) { m ->
-            m.value.substringAfterLast('\r')
+        s = s.replace("\u0007", "")       // bell
+        s = s.replace("\r\n", "\n")        // CRLF → LF
+        // Lone CR = carriage return: keep the last segment of each line.
+        s = s.split("\n").joinToString("\n") { line ->
+            if (line.contains('\r')) line.substringAfterLast('\r') else line
         }
+        s = s.replace("\b", "")            // backspace (naive)
         return s
-            .replace("\r\n", "\n")
-            .replace('\r', '\n')
-            .replace("\b\b", "")
-            .replace("", "")
     }
 }
