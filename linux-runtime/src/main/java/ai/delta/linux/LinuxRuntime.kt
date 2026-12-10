@@ -44,6 +44,7 @@ class LinuxRuntime private constructor(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val env = ProotEnvironment(context)
+    private val dnsForwarder = DnsForwarder()
     private val downloader = RootfsDownloader(
         OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
@@ -91,6 +92,13 @@ class LinuxRuntime private constructor(private val context: Context) {
         availableBytes = context.filesDir.usableSpace
     )
 
+    /**
+     * Starts the in-app DNS forwarder (idempotent). Called automatically by
+     * the bootstrap pipeline; also called at app start when the environment
+     * is already ready, so agent sessions always have guest DNS.
+     */
+    fun ensureDnsForwarder(): Boolean = dnsForwarder.start()
+
     /** True when a previously completed environment passes the quick integrity check. */
     fun isReady(): Boolean {
         val props = Properties().apply {
@@ -106,9 +114,13 @@ class LinuxRuntime private constructor(private val context: Context) {
         try {
             update(Stage.CHECKING, 0.02f, "Checking existing environment")
             if (isReady()) {
+                ensureDnsForwarder()
                 update(Stage.READY, 1f, "Environment ready")
                 return@withContext
             }
+
+            // DNS forwarder must be up before any guest network activity.
+            ensureDnsForwarder()
 
             update(Stage.CHECKING, 0.04f, "Installing runtime binaries")
             env.ensureNativeBinaries().getOrThrow()
@@ -173,8 +185,9 @@ class LinuxRuntime private constructor(private val context: Context) {
     }
 
     private fun configure() {
-        // DNS: Android resolves through netd; give the guest working resolvers.
-        File(env.rootfsDir, "etc/resolv.conf").writeText("nameserver 1.1.1.1\nnameserver 9.9.9.9\nnameserver 8.8.8.8\n")
+        // DNS hook + fail-fast resolv.conf (guest getaddrinfo → in-app
+        // forwarder → Android netd; outbound :53 is blocked on Android).
+        env.ensureDnsHook().getOrThrow()
         // Base tooling incl. util-linux (script → real PTY for terminals).
         val pkgList = RootfsSpec.BASE_PACKAGES.joinToString(" ")
         val result = env.runShell(
@@ -231,6 +244,11 @@ class LinuxRuntime private constructor(private val context: Context) {
             val r = env.runShell("curl -sI --max-time 20 https://cdimage.ubuntu.com/ | head -1")
             val ok = r.output.contains("HTTP")
             (ok to r.output.trim().ifEmpty { "no HTTP response" })
+        }
+        test("dns-resolution") {
+            val r = env.runShell("getent hosts registry.npmjs.org")
+            val ok = r.exitCode == 0 && r.output.isNotBlank()
+            (ok to "getent → ${r.output.trim().take(80).ifEmpty { "no answer" }}")
         }
         test("pty") {
             val r = env.runShell("script -qfc 'tty' /dev/null | tr -d '\\r'")

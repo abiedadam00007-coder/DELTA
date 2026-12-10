@@ -42,6 +42,10 @@ class ProotEnvironment(private val context: Context, private val spec: RootfsSpe
     val stateFile: File get() = File(baseDir, "state.properties")
     val prootBin: File get() = File(binDir, "proot")
 
+    /** Guest-side DNS hook (LD_PRELOAD), rebuilt into the rootfs on configure. */
+    val dnsHookGuestPath = "/usr/lib/delta/libdelta_dns.so"
+    private val dnsHookLocal: File get() = File(rootfsDir, "usr/lib/delta/libdelta_dns.so")
+
     val guestPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
     class NativeBinariesException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -111,7 +115,31 @@ class ProotEnvironment(private val context: Context, private val spec: RootfsSpe
         add("PATH=$guestPath")
         add("COLUMNS=80")
         add("LINES=24")
+        // DNS hook: redirect guest getaddrinfo to DELTA's in-app forwarder
+        // (Android blocks outbound port 53 for app processes).
+        if (dnsHookLocal.exists()) {
+            add("LD_PRELOAD=$dnsHookGuestPath")
+        }
         extra.forEach { (k, v) -> add("$k=$v") }
+    }
+
+    /**
+     * Installs the DNS hook library into the rootfs (from assets) and
+     * writes a fail-fast resolv.conf. Must run before any guest process
+     * that needs network access (apt, npm, …).
+     */
+    fun ensureDnsHook(): Result<Unit> = runCatching {
+        val target = File(rootfsDir, "usr/lib/delta")
+        target.mkdirs()
+        context.assets.open("delta-lib/libdelta_dns.so").use { input ->
+            dnsHookLocal.outputStream().use { output -> input.copyTo(output) }
+        }
+        dnsHookLocal.setReadable(true, true)
+        File(rootfsDir, "etc/resolv.conf").writeText(
+            "nameserver 127.0.0.1\noptions timeout:2 attempts:1\n"
+        )
+    }.recoverCatching { t ->
+        throw NativeBinariesException("Failed to install DNS hook: ${t.message}", t)
     }
 
     /** Builds a ProcessBuilder for [guestCommand] (e.g. listOf("/bin/bash", "-lc", "uname -a")). */

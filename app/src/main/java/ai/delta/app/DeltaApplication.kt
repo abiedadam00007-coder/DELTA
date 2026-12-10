@@ -1,6 +1,7 @@
 package ai.delta.app
 
 import android.app.Application
+import ai.delta.linux.LinuxRuntime
 
 /**
  * DELTA application entry point.
@@ -12,7 +13,12 @@ class DeltaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Phase 1+: LinuxRuntime.getInstance(this).start()
-        // Phase 2+: AgentRegistry.getInstance(this).refresh()
+        val runtime = LinuxRuntime.getInstance(this)
+        if (runtime.isReady()) {
+            // Environment already installed: make sure guest DNS works
+            // immediately (agents, terminals) without a new bootstrap.
+            runtime.ensureDnsForwarder()
+        }
+        // Phase 2+: AgentManager.getInstance(this) — refreshed from the UI
     }
 }
