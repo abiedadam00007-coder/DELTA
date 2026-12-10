@@ -33,25 +33,25 @@ class RootfsExtractorTest {
     private fun TarArchiveOutputStream.fileEntry(name: String, content: String, mode: Int = 0b110_100_100) {
         val bytes = content.toByteArray()
         val entry = TarArchiveEntry(name)
-        entry.size = bytes.toLong()
+        entry.size = bytes.size.toLong()
         entry.mode = mode
-        putNextEntry(entry)
+        putArchiveEntry(entry)
         write(bytes)
-        closeEntry()
+        closeArchiveEntry()
     }
 
     private fun TarArchiveOutputStream.dirEntry(name: String, mode: Int = 0b111_101_101) {
         val entry = TarArchiveEntry(name)
         entry.mode = mode
-        putNextEntry(entry)
-        closeEntry()
+        putArchiveEntry(entry)
+        closeArchiveEntry()
     }
 
     private fun TarArchiveOutputStream.symlinkEntry(name: String, target: String) {
         val entry = TarArchiveEntry(name, '2'.code.toByte()) // LF_SYMLINK
         entry.linkName = target
-        putNextEntry(entry)
-        closeEntry()
+        putArchiveEntry(entry)
+        closeArchiveEntry()
     }
 
     @Test
@@ -89,8 +89,8 @@ class RootfsExtractorTest {
             dev.mode = 0b110_101_101
             dev.devMajor = 1
             dev.devMinor = 3
-            putNextEntry(dev)
-            closeEntry()
+            putArchiveEntry(dev)
+            closeArchiveEntry()
             fileEntry("etc/hostname", "delta\n")
         }
 
