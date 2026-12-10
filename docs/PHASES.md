@@ -13,29 +13,43 @@ Every phase is tested before the next one starts. Status legend: ✅ done · �
 - [ ] Local Android SDK toolchain finish (aarch64 constraint: APK assembly
       runs in CI — see docs/BUILD.md; JVM unit tests run on-device)
 
-## Phase 1 — Linux environment 🚧
+## Phase 1 — Linux environment 🚧 (code complete, on-device validation pending)
 - [x] PRoot approach validated on-device (Ubuntu 24.04.5 rootfs, real
       command execution, PTY via script(1) → /dev/pts)
 - [x] Rootfs pinned: official Ubuntu 24.04.5 arm64 + SHA-256 from
-      cdimage.ubuntu.com SHA256SUMS (RootfsSpec.kt)
+      cdimage.ubuntu.com SHA256SUMS (RootfsSpec.kt; download re-verified
+      2026-12-10)
 - [x] Resumable downloader (HTTP Range, .part file, speed reporting)
 - [x] Streaming SHA-256 verification with retry-once semantics
-- [x] Tar.gz extractor (permissions, symlinks, hard links, device-node skip)
-- [x] ProotEnvironment: clean-env exec (LD_PRELOAD pitfall documented),
-      persistent home bind, /sdcard bind, fake-root via --change-id=0:0
+- [x] Tar.gz extractor (permissions, symlinks, hard links, device-node skip;
+      symlink-chmod corruption bug found by unit tests and fixed)
+- [x] ProotEnvironment: clean-env exec (LD_PRELOAD EACCES pitfall documented
+      and handled), persistent home bind, /sdcard bind, fake-root via
+      --change-id=0:0
+- [x] **DNS bridge (the hard part)**: Android blocks outbound :53 for apps
+      (verified). In-app DnsForwarder (netd-backed, loopback:25353) +
+      zig-built libc-free LD_PRELOAD getaddrinfo hook + apt ForceIPv4.
+      Validated on-device: python getaddrinfo, curl HTTPS, apt update+install
 - [x] LinuxRuntime state machine: pausable/resumable bootstrap, READY
-      marker, repair(), 9 real self-tests
-- [x] TerminalSession (PTY) + ANSI-stripping renderer
+      marker, repair(), 10 real in-guest self-tests
+- [x] TerminalSession (PTY + attach mode) + ANSI-stripping renderer
 - [x] First-run setup screen (logo, stages, storage, progress, pause/resume)
-- [x] Unit tests (checksum, extractor, ANSI) + docs/LINUX-RUNTIME.md
-- [ ] First CI-built debug APK installed on a device and self-tests pass
-      through the app UI (blocked on toolchain/CI verification)
-- [ ] Bundle proot libs license audit complete (THIRD-PARTY-LICENSES.md ✅)
+- [x] Unit tests: checksum, extractor, ANSI — 12/12 green locally and in CI
+- [x] CI green: debug APK builds (artifact `delta-debug-apk`)
+- [ ] On-device: install APK, run setup + self-tests through the app UI
+      (APK delivered to /sdcard/Download/DELTA-debug.apk, awaiting install)
 
-## Phase 2 — Agent manager ⬜
-- [ ] Verify official install methods for Claude Code / Codex / OpenCode on arm64 Linux
-- [ ] Install, version management, launch/stop/uninstall, resource usage
-- [ ] Agents UI page; "installed" only after verified execution
+## Phase 2 — Agent manager 🚧 (code complete, CI-verified)
+- [x] Official install methods confirmed: npm -g inside rootfs
+      (@anthropic-ai/claude-code, @openai/codex, opencode-ai), Node 22
+      bootstrapped from NodeSource
+- [x] AgentManager: install/update/uninstall with execution-verified state,
+      launch (tracked process), stop, CPU/RAM sampling, persisted versions
+- [x] Agents screen: per-agent cards, full action set, live status,
+      resource display (ar/en/fr)
+- [x] Terminal attach mode for interactive agent sessions
+- [ ] On-device: install all three agents inside the app and run them
+      (claude-code npm install test running on the dev container)
 
 ## Phase 3 — Main chat UI ⬜
 - [ ] Text chat with streaming, voice input, live voice call with waveforms
